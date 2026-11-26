@@ -1,0 +1,19 @@
+{
+  "name": "ranik-store-desktop-validation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "frontend:build": "npm run build --workspace @ranik/frontend",
+    "backend:package": "mvnw.cmd -f backend\\pom.xml -DskipTests package",
+    "desktop:dev": "npm run backend:package && electron desktop/src/main.mjs",
+    "desktop:production": "npm run frontend:build && npm run backend:package && electron desktop/src/main.mjs --production",
+    "test:desktop": "npm run frontend:build && npm run backend:package && node desktop/scripts/smoke-test.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.5.0"
+  }
+}
