@@ -1,0 +1,29 @@
+# Java y Maven
+**/target/
+*.class
+*.log
+
+# Node y aplicaciones de escritorio (para las fases posteriores)
+**/node_modules/
+**/dist/
+**/out/
+**/release/
+
+# Datos locales de la tienda: nunca versionar información real
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.bak
+*.backup
+*.zip
+
+# Configuración privada y archivos temporales
+.env
+.env.*
+!.env.example
+*.tmp
+*.temp
+Thumbs.db
+.DS_Store
