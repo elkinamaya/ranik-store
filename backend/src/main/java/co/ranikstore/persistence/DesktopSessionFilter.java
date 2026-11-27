@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -37,7 +38,12 @@ public class DesktopSessionFilter extends OncePerRequestFilter {
         String received = request.getHeader(SESSION_HEADER);
         if (received == null || !MessageDigest.isEqual(
                 expectedToken, received.getBytes(StandardCharsets.UTF_8))) {
-            response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setContentType("application/json");
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            String timestamp = Instant.now().toString();
+            response.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"La sesión local no es válida.\","
+                    + "\"details\":{},\"timestamp\":\"" + timestamp + "\"}");
             return;
         }
         filterChain.doFilter(request, response);

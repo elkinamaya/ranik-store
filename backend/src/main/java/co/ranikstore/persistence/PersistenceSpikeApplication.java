@@ -4,6 +4,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -12,7 +14,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-@SpringBootApplication
+@SpringBootApplication(scanBasePackages = "co.ranikstore")
+@EntityScan(basePackages = "co.ranikstore")
+@EnableJpaRepositories(basePackages = "co.ranikstore")
 public class PersistenceSpikeApplication {
 
     private static final Pattern TOKEN_PATTERN = Pattern.compile("[A-Za-z0-9_-]{43}");

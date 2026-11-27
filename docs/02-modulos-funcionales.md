@@ -23,7 +23,7 @@
 - **Administra:** producto base con origen, región, variedad, proceso, notas de sabor, perfil de tueste, descripción comercial e imágenes locales; variantes vendibles con SKU, presentación/peso, molienda (grano o molido), precio COP, inventario, stock mínimo y estado.
 - **Operaciones:** crear/editar/desactivar base y variantes, cargar fotos desde el equipo, buscar por nombre/SKU y filtrar por origen, región, variedad, proceso, molienda, presentación y disponibilidad.
 - **Reglas:** una variante representa una combinación que se comercializa; no se generan combinaciones automáticamente. Cada variante tiene SKU y stock propios. Los gramos de presentación describen el paquete y no son una cantidad de inventario. Los atributos descriptivos e imágenes del producto base no generan variantes ni stock. Cambios de catálogo no alteran snapshots históricos. No borrar variantes con movimientos/pedidos: desactivar.
-- **Dependencias:** categoría opcional, inventario y pedidos; OrderItem conserva base, SKU, presentación, molienda y precio.
+- **Dependencias:** una categoría obligatoria, inventario y pedidos; OrderItem conserva base, SKU, presentación, molienda y precio.
 - **MVP:** sí, bases, variantes, imágenes locales y filtros enumerados. Fuera: recetas, producción y costos de fabricación.
 
 ## 3. Inventario
