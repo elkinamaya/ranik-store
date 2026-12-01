@@ -9,6 +9,7 @@ import co.ranikstore.catalog.service.exception.CatalogOperationNotAllowedExcepti
 import co.ranikstore.catalog.service.exception.CatalogResourceNotFoundException;
 import co.ranikstore.catalog.service.exception.DuplicateSkuException;
 import co.ranikstore.catalog.service.exception.InvalidCatalogDataException;
+import co.ranikstore.inventory.service.InventoryService;
 import java.util.List;
 import java.util.Locale;
 import org.springframework.data.domain.Page;
@@ -24,10 +25,15 @@ public class ProductVariantService {
 
     private final ProductVariantRepository variants;
     private final ProductBaseRepository products;
+    private final InventoryService inventoryService;
 
-    public ProductVariantService(ProductVariantRepository variants, ProductBaseRepository products) {
+    public ProductVariantService(
+            ProductVariantRepository variants,
+            ProductBaseRepository products,
+            InventoryService inventoryService) {
         this.variants = variants;
         this.products = products;
+        this.inventoryService = inventoryService;
     }
 
     @Transactional
@@ -35,13 +41,15 @@ public class ProductVariantService {
         ProductBase product = requireActiveProduct(baseProductId);
         ValidatedVariantData normalized = validate(data);
         ensureSkuAvailable(normalized.sku(), null);
-        return save(new ProductVariant(
+        ProductVariant variant = save(new ProductVariant(
                 product,
                 normalized.sku(),
                 normalized.presentationGrams(),
                 normalized.grindMode(),
                 normalized.priceCop(),
                 normalized.minimumStock()));
+        inventoryService.initializeForVariant(variant);
+        return variant;
     }
 
     @Transactional(readOnly = true)

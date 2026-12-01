@@ -51,7 +51,7 @@ class CatalogServicesIntegrationTest {
 
             assertThat(context.getBean(Flyway.class).info().applied())
                     .extracting(info -> info.getVersion().getVersion())
-                    .containsExactly("1", "2", "3");
+                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
 
             ProductCategory categoryA = categoryService.create(
                     new CategoryData("  Categoría A " + suffix + "  ", "Café de origen"));
@@ -132,6 +132,12 @@ class CatalogServicesIntegrationTest {
             assertThat(variantService.getBySku(variantA.getSku().toLowerCase()).getId()).isEqualTo(variantA.getId());
             assertThat(variantService.listByProduct(product.getId()))
                     .extracting(ProductVariant::getId).containsExactlyInAnyOrder(variantA.getId(), variantB.getId());
+            assertThat(jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM inventory WHERE variant_id IN (?, ?)",
+                    Integer.class, variantA.getId(), variantB.getId())).isEqualTo(2);
+            assertThat(jdbc.queryForObject(
+                    "SELECT MIN(quantity_on_hand) FROM inventory WHERE variant_id IN (?, ?)",
+                    Integer.class, variantA.getId(), variantB.getId())).isZero();
 
             assertThatThrownBy(() -> variantService.create(product.getId(), new ProductVariantData(
                     variantA.getSku().toLowerCase(), 250, "WHOLE_BEAN", 28000L, 0)))
@@ -199,7 +205,8 @@ class CatalogServicesIntegrationTest {
             assertThat(variantService.getById(variantA.getId()).getId()).isEqualTo(variantA.getId());
             assertThat(jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'inventory'",
-                    Integer.class)).isZero();
+                    Integer.class)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory", Integer.class)).isEqualTo(2);
             assertThat(categories.findById(normalizedCategory.getId())).isPresent();
             assertThat(products.findById(product.getId())).isPresent();
         }

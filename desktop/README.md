@@ -1,6 +1,6 @@
 # Integración de escritorio
 
-Esta prueba integra Electron, React/TypeScript/Vite y Spring Boot en Windows. No implementa funciones de clientes, catálogo, inventario, pedidos ni pagos, y aún no produce un instalador.
+Esta prueba integra Electron, React/TypeScript/Vite y Spring Boot en Windows. Incluye la configuración del perfil del negocio; aún no implementa otras funciones de clientes, catálogo, inventario, pedidos ni pagos, y no produce un instalador.
 
 ## Versiones
 
@@ -34,7 +34,7 @@ Vite compila React y Maven incorpora `frontend/dist` en `static/` dentro del JAR
 
 Electron inicia `java -jar` como proceso hijo con stdin, stdout y stderr conectados a pipes privadas del proceso. Envía `SESSION <token aleatorio>` por stdin; el token no aparece en argumentos, variables de entorno, archivos ni renderer. Spring reserva stdout para el mensaje de control `READY <puerto>` y envía todos los logs a stderr. El endpoint `/actuator/health` y `/api/desktop/ping` exigen el header `X-Ranik-Session`.
 
-React solo recibe la función tipada `window.ranik.ping()` mediante preload y `contextBridge`. Electron Main valida el frame/origen y agrega el token al request local. No expone Node, `ipcRenderer`, el puerto ni el token al renderer.
+React solo recibe operaciones tipadas mediante preload y `contextBridge`. Electron Main valida el frame/origen, selecciona y valida el logo desde un diálogo nativo y agrega el token a las solicitudes locales. No expone Node, `ipcRenderer`, rutas locales, el puerto ni el token al renderer.
 
 Al cerrar normalmente, Electron envía `SHUTDOWN` por stdin y espera la terminación de Spring. Si Electron termina abruptamente, Spring detecta EOF en stdin y cierra el contexto. Si el cierre no concluye a tiempo, Electron aplica un límite y finaliza el proceso hijo.
 
@@ -42,7 +42,8 @@ Al cerrar normalmente, Electron envía `SHUTDOWN` por stdin y espera la terminac
 
 - `contextIsolation`, `sandbox` y `webSecurity` habilitados.
 - `nodeIntegration` desactivado.
-- Preload con un único método explícito.
+- Preload con operaciones explícitas y limitadas.
+- Sin pantalla de autenticación propia; el acceso depende de la cuenta Windows del propietario.
 - Navegación y ventanas emergentes bloqueadas fuera del origen esperado.
 - El backend exige token de sesión para `/api/**` y `/actuator/**`.
 - No se habilita CORS general ni se envían solicitudes API directamente desde el renderer.

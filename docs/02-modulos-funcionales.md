@@ -11,9 +11,9 @@
 ## 1. Dashboard
 
 - **Propósito:** mostrar trabajo pendiente y resultados recientes para priorizar la jornada.
-- **Administra/muestra:** ventas por fecha de pedido, recaudos por fecha de pago, cuentas por cobrar, pedidos por estado, variantes más vendidas y alertas de disponibilidad.
-- **Operaciones:** elegir periodo, abrir listas filtradas y crear pedido.
-- **Reglas:** mostrar periodos día/semana/mes; distinguir importe de pedidos, pagos recibidos y saldo pendiente calculado como total del pedido menos pagos recibidos válidos. Los pedidos cancelados se excluyen de ventas. Incluir pedidos ocasionales en agregados.
+- **Administra/muestra:** cantidad de pedidos, ventas, dinero recibido, saldos pendientes, pedidos pendientes/en proceso y alertas de stock bajo o agotado.
+- **Operaciones:** consultar hoy, últimos 7 días, últimos 30 días, mes actual o rango personalizado; abrir pedidos pendientes y reportes.
+- **Reglas:** ventas se agrupan por fecha de creación del pedido y excluyen cancelados; el recaudo se agrupa por fecha efectiva de recepción e incluye solo pagos `RECEIVED`; las cuentas por cobrar suman los saldos actuales no negativos de pedidos no cancelados creados en el periodo. Los pagos `VOIDED` no cuentan como recaudo ni reducen saldos. Los rangos personalizados incluyen ambos días en `America/Bogota` y se convierten a instantes UTC semiabiertos para consultar. El inventario es una fotografía actual, no histórica; disponible = físico menos reservas `RESERVED`, agotado si disponible = 0 y bajo si disponible > 0 y <= stock mínimo. Incluir clientes ocasionales en agregados mediante sus snapshots.
 - **Dependencias:** pedidos, pagos, inventario, envíos.
 - **MVP:** sí, indicadores y accesos básicos. Fuera: pronósticos, metas complejas y analítica predictiva.
 
@@ -49,7 +49,7 @@
 - **Propósito:** registrar manualmente la venta acordada por WhatsApp o presencialmente. El canal identifica únicamente el origen del pedido.
 - **Administra:** cliente opcional/ocasional, canal (`WHATSAPP` o `PRESENCIAL`), fecha, variantes y snapshots de base/SKU/presentación/molienda/precio, cantidad, subtotal, costo de envío, total, modalidad de entrega, datos históricos del comprador/destinatario, notas y estado.
 - **Operaciones:** crear/editar pedido antes de preparación, confirmar, avanzar estado, cancelar con motivo, ver línea de tiempo e imprimir/consultar resumen.
-- **Reglas:** cada línea se calcula con precio vigente de la variante por cantidad; total = suma de líneas + costo de envío aplicable. Se congelan precios y totales históricos, sin descuentos. Modalidad `ENVIO_DOMICILIO` exige destinatario y dirección; `RECOGIDA_TIENDA` no exige dirección ni transportadora. Confirmar reserva todo el stock atómicamente; si falta una unidad no se confirma parcialmente. Cancelar antes del despacho con motivo libera reservas cuando existan; en preparación también puede cancelarse. Si el pedido tiene algún Payment vigente en estado `RECEIVED`, no se puede cancelar en el MVP, porque aún no hay flujo de reembolso; los casos excepcionales se resuelven fuera del sistema. Enviado y entregado no admiten cancelación ordinaria ni reapertura. Pedido y pago son ciclos independientes y se puede entregar con saldo pendiente. Cada transición se registra.
+- **Reglas:** cada línea se calcula con precio vigente de la variante por cantidad; total = suma de líneas + costo de envío aplicable. Se congelan precios y totales históricos, sin descuentos. Modalidad `HOME` exige destinatario y dirección; `PICKUP` no exige dirección ni transportadora. Confirmar reserva todo el stock atómicamente; si falta una unidad no se confirma parcialmente. Cancelar antes del despacho con motivo libera reservas cuando existan; en preparación también puede cancelarse. Si el pedido tiene algún Payment vigente en estado `RECEIVED`, no se puede cancelar en el MVP, porque aún no hay flujo de reembolso; los casos excepcionales se resuelven fuera del sistema. Enviado y entregado no admiten cancelación ordinaria ni reapertura. Pedido y pago son ciclos independientes y se puede entregar con saldo pendiente. Cada transición se registra.
 - **Dependencias:** clientes, productos, inventario, pagos y envíos.
 - **MVP:** sí, pedidos de entrega completa o recogida y clientes ocasionales. Fuera: carrito web, importación de WhatsApp, entregas parciales y edición comercial posterior al despacho.
 
@@ -78,9 +78,9 @@ En el MVP no habrá módulo de promociones, códigos promocionales ni descuentos
 ## 9. Reportes
 
 - **Propósito:** responder preguntas operativas y apoyar decisiones del propietario.
-- **Administra/muestra:** ventas por fecha de pedido, recaudos por fecha de pago, cuentas por cobrar, variantes vendidas, compras por cliente registrado/ocasional, clientes nuevos/recurrentes, pedidos y modalidad de entrega.
-- **Operaciones:** filtrar periodo, cliente y variante, ordenar y exportar CSV local.
-- **Reglas:** ventas = suma de totales de pedidos no cancelados; recaudos = pagos recibidos por fecha de pago; cuentas por cobrar = suma de saldos pendientes no negativos de pedidos vigentes. Pedidos cancelados se separan. Toda cifra define fechas. Ocasionales se agregan como grupo, sin contarlos como fichas de cliente.
+- **Administra/muestra:** pedidos del periodo con total vendido, cantidad, estado y canal; recaudos por método de pago; pedidos con saldo pendiente; existencias físicas, stock mínimo, variantes con stock bajo y productos sin existencias.
+- **Operaciones:** elegir tipo de reporte, filtrar por los periodos del dashboard o rango personalizado, consultar resultados paginados y exportar el reporte completo a CSV local.
+- **Reglas:** ventas = suma de totales de pedidos no cancelados por fecha de creación; el desglose de estados también conserva los pedidos cancelados y muestra su importe vendido como cero. Recaudos = pagos `RECEIVED` por fecha efectiva de recepción; los anulados se excluyen. Cuentas por cobrar = saldos pendientes actuales de pedidos no cancelados creados en el periodo, usando snapshots históricos del comprador. Inventario muestra existencias actuales y no permite inferir periodos históricos. Toda fecha comercial usa `America/Bogota`; los instantes se almacenan y consultan en UTC. El CSV usa UTF-8 con BOM, importes COP enteros y respeta periodo y reporte seleccionados.
 - **Dependencias:** lectura de pedidos, pagos, líneas e inventario.
 - **MVP:** sí, reportes tabulares sencillos y CSV. Fuera: BI, previsión y exportación a servicios cloud.
 
@@ -88,10 +88,10 @@ En el MVP no habrá módulo de promociones, códigos promocionales ni descuentos
 
 - **Propósito:** guardar datos usados en encabezados, formatos y operación local.
 - **Administra:** nombre comercial, logo local, teléfono/WhatsApp, dirección, ciudad/departamento, datos para comprobantes, moneda COP, formato de fechas, zona horaria `America/Bogota` y preferencias generales.
-- **Operaciones:** consultar y editar perfil; fijar preferencias; configurar/cambiar PIN, bloqueo por intentos e inactividad; restablecerlo tras autenticación mediante Windows; generar PDF de pedido, pago recibido y resumen de entrega.
-- **Reglas:** una sola fila/perfil en el MVP; validar datos y no cambiar snapshots históricos. PIN nunca en claro; restablecer exige una comprobación de identidad de Windows, no basta con tener abierta la app ni una sesión de Windows desbloqueada. El propietario configura un PIN nuevo sin conocer el anterior; el PIN anterior nunca se recupera ni muestra. El verificador se almacena fuera de SQLite de negocio y el procedimiento no elimina ni modifica esa base, imágenes, backups ni otros archivos del negocio. PDF es comprobante no fiscal, con opciones locales para guardar/imprimir y adjuntar manualmente a WhatsApp.
+- **Operaciones:** consultar y editar perfil, actualizar el logo desde un archivo local y generar PDF de pedido, pago recibido y resumen de entrega.
+- **Reglas:** una sola fila/perfil en el MVP; validar datos y no cambiar snapshots históricos. El acceso depende de la autenticación y protección de la cuenta Windows del propietario; Ranik Store no implementa PIN, autenticación ni bloqueo por inactividad propios. El logo se guarda en el directorio persistente de datos de la aplicación, fuera de la carpeta de instalación; se limitan formatos y tamaño y el renderer no recibe acceso genérico al sistema de archivos. PDF es comprobante no fiscal, con opciones locales para guardar/imprimir y adjuntar manualmente a WhatsApp.
 - **Dependencias:** presentación, documentos/resúmenes y reportes.
-- **MVP:** sí, perfil, bloqueo local de seis dígitos y PDF de comprobantes no fiscales. Fuera: factura electrónica, sucursales, multiempresa y roles complejos.
+- **MVP:** sí, perfil del negocio, logo local y PDF de comprobantes no fiscales. Fuera: autenticación propia de la aplicación, factura electrónica, sucursales, multiempresa y roles complejos.
 
 ## 11. Devoluciones y reembolsos — FUERA DEL MVP / FASE FUTURA
 

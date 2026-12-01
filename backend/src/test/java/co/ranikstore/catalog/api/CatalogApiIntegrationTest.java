@@ -57,7 +57,8 @@ class CatalogApiIntegrationTest {
     @Test
     void catalogHttpApiValidatesPersistsFiltersAndProtectsAllRoutes() throws Exception {
         assertThat(context.getBean(Flyway.class).info().applied())
-                .extracting(info -> info.getVersion().getVersion()).containsExactly("1", "2", "3");
+                .extracting(info -> info.getVersion().getVersion())
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
 
         assertUnauthorized(requestWithToken("/api/catalog/categories", null), null);
         String wrongToken = "incorrect-session-token-for-test";

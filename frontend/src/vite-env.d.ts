@@ -1,12 +1,11 @@
 /// <reference types="vite/client" />
 
-interface DesktopPingResult {
-  ok: boolean;
-  message: string;
-}
+import type { RanikBridge } from './api/contracts';
 
-interface Window {
-  ranik: {
-    ping(): Promise<DesktopPingResult>;
+declare global {
+  interface Window {
+    ranik: RanikBridge;
   };
 }
+
+export {};

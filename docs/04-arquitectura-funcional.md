@@ -17,7 +17,6 @@ Se mantiene el monolito modular validado: Electron + React/TypeScript/Vite y una
 - `reports`: consultas agregadas separando ventas, recaudos y cuentas por cobrar; no duplica tablas transaccionales.
 - `documents`: genera PDF local para pedidos, pagos y entregas; Electron permite guardar/imprimir/compartir manualmente.
 - `storeconfig`: StoreProfile y preferencias comerciales/locale.
-- `localaccess`: configuración local del PIN, intentos, bloqueo y timeout de inactividad; su verificador queda fuera de SQLite de negocio.
 - `backup`: BackupHistory y casos de copia/restauración de DB y medios; modo mantenimiento independiente.
 - `shared`: errores API, reloj, configuración, formatos y componentes comunes mínimos. No convertirlo en un cajón de reglas de negocio.
 
@@ -38,7 +37,6 @@ co.ranikstore
   reports/{api,application,persistence}
   documents/{application,rendering}
   storeconfig/{api,application,persistence}
-  localaccess/{api,application,persistence}
   backup/{api,application,infrastructure,persistence}
   shared/{api,domain,infrastructure}
 ```
@@ -54,7 +52,8 @@ Para un MVP de escala pequeña se puede mantener una sola entidad de dominio com
 ### REST y validación
 
 - API funcional con prefijo `/api/v1`; conservar `/api/desktop/ping` como endpoint técnico hasta que la fase de implementación decida migrarlo.
-- Recursos plurales: `/product-bases`, `/product-bases/{id}/images`, `/product-variants`, `/customers`, `/orders`, `/orders/{id}/payments`, `/shipments` (incluye recogida), `/reports/...`, `/documents/orders/{id}.pdf`, `/documents/payments/{id}.pdf`, `/documents/shipments/{id}.pdf`, `/store-profile`, `/local-access/pin`, `/backups`.
+- Recursos: `/product-bases`, `/product-bases/{id}/images`, `/product-variants`, `/customers`, `/orders`, `/orders/{id}/payments`, `/shipments` (incluye recogida), `/reports/...`, `/documents/orders/{id}.pdf`, `/documents/payments/{id}.pdf`, `/documents/shipments/{id}.pdf`, `/store-profile`, `/store-profile/logo`, `/backups`.
+- La implementación vigente conserva las rutas ya usadas por catálogo e inventario: clientes expone `GET/POST /api/customers`, `GET/PUT /api/customers/{id}` y `PATCH /api/customers/{id}/status`; no se migra el prefijo general en esta etapa.
 - `GET` consulta, `POST` crea o ejecuta transición, `PUT/PATCH` modifica datos editables, `DELETE` se reserva para borradores sin referencias (preferir `active=false`). Estados se cambian con comandos explícitos como `POST /orders/{id}/confirm` y no editando `status` libremente.
 - Paginación/filtros/orden explícitos; fechas ISO; importes enteros COP en JSON. DTOs restringen longitud, rangos y enum conocidos. Validación de negocio se repite en el servicio aunque haya validación en React.
 - Para operaciones de dinero/transición con posible reintento se recomienda clave de idempotencia única por operación, guardada localmente, definida antes de implementar endpoints.
@@ -76,7 +75,7 @@ frontend/src/
   app/{App,router,providers,layouts}/
   features/
     dashboard/ products/ inventory/ customers/ orders/ payments/
-    shipping/ reports/ store-config/ local-access/ backups/ documents/
+    shipping/ reports/ store-config/ backups/ documents/
   components/{ui,forms,tables,feedback}/
   api/{client,errors,contracts}/
   hooks/
@@ -96,7 +95,7 @@ Las páginas y formularios de una funcionalidad permanecen junto a `features/<fe
 - `/orders`, `/orders/new`, `/orders/:id`
 - `/payments` y detalle desde `/orders/:id`
 - `/shipments` (envío/recogida), `/reports`
-- `/settings/store`, `/settings/access-pin`, `/settings/backups`
+- `/settings/store`, `/settings/backups`
 
 La navegación usa una ruta por pantalla y conserva filtros importantes en query params cuando convenga. La ruta desconocida lleva a una pantalla 404 dentro de AppShell.
 
@@ -111,9 +110,11 @@ Promociones/descuentos y devoluciones/reembolsos quedan FUERA DEL MVP / FASE FUT
 - Formularios usan esquemas compartidos conceptualmente con API, pero el backend es autoridad final. Validar COP como entero, cantidades de paquetes, gramos de presentación (descriptivo, no stock), teléfono y fechas; normalizar antes de enviar. Cliente en pedido es opcional; dirección se exige solo para ENVIO_DOMICILIO.
 - No almacenar credenciales/secretos en renderer ni persistir tokens.
 
-### PIN y documentos
+### Acceso local y documentos
 
-La ventana presenta configuración y desbloqueo de PIN de seis dígitos. Main mantiene el estado bloqueado/desbloqueado y solo acepta operaciones funcionales del puente tras desbloqueo; al quedar inactiva bloquea de nuevo. El backend local sigue exigiendo el token técnico de sesión. El PIN conserva hash resistente con salt y parámetros KDF, límite de intentos e inactividad, en almacenamiento local separado de SQLite de negocio. Para restablecerlo se exige una comprobación de identidad mediante autenticación de Windows: que la app esté abierta o que la sesión esté desbloqueada no basta. El propietario define un PIN nuevo sin conocer el anterior; nunca se recupera ni se muestra el anterior y el procedimiento no elimina ni modifica SQLite de negocio, imágenes, backups ni otros archivos del negocio. La API concreta de autenticación de Windows se seleccionará en implementación. PIN no sustituye el aislamiento de la cuenta Windows ni cifra SQLite.
+Ranik Store se abre directamente dentro de la sesión de la única cuenta Windows del propietario. El MVP no implementa autenticación, PIN, recuperación ni bloqueo por inactividad propios. No existe configuración de acceso local ni tabla/verificador de PIN. Esta decisión no modifica el token técnico de sesión: Electron Main lo genera y el backend lo continúa validando para las solicitudes locales.
+
+El perfil único del negocio se persiste en SQLite. El logo elegido mediante el diálogo nativo se valida y almacena fuera de la carpeta de instalación, bajo `app.getPath('userData')`; React no recibe rutas locales ni acceso genérico al sistema de archivos.
 
 PDF se genera localmente desde snapshots del pedido/pago/entrega, con perfil y logo actual donde corresponda. Se exporta mediante diálogo Save As de Electron y después el propietario lo imprime o adjunta en WhatsApp de forma manual. Nunca se etiqueta “factura electrónica”.
 
@@ -123,7 +124,7 @@ Usar el sistema visual de `01-identidad-visual.md`, rutas con carga/error/vacío
 
 ## Límites de confianza local
 
-Se conserva backend en `127.0.0.1`, puerto dinámico, token generado por Electron Main y enviado por canal stdin, filtro de sesión para API, health check autenticado y navegación cerrada. El renderer solo accede a operaciones concretas permitidas por preload/contextBridge; no se expone `ipcRenderer` genérico ni un cliente HTTP irrestricto. `contextIsolation`, sandbox y `nodeIntegration=false` continúan activos. Esta arquitectura no equivale a aislamiento frente a malware que ejecuta como el mismo usuario Windows. El PIN protege la sesión casual de la app, no convierte archivos SQLite en datos cifrados.
+Se conserva backend en `127.0.0.1`, puerto dinámico, token generado por Electron Main y enviado por canal stdin, filtro de sesión para API, health check autenticado y navegación cerrada. El renderer solo accede a operaciones concretas permitidas por preload/contextBridge; no se expone `ipcRenderer` genérico ni un cliente HTTP irrestricto. `contextIsolation`, sandbox y `nodeIntegration=false` continúan activos. Esta arquitectura no equivale a aislamiento frente a malware que ejecuta como el mismo usuario Windows. El acceso a Ranik depende de la protección de la cuenta Windows y los archivos SQLite no se cifran.
 
 ## Datos locales, respaldos y distribución
 
@@ -131,5 +132,5 @@ Se conserva backend en `127.0.0.1`, puerto dinámico, token generado por Electro
 - Backup crea snapshot SQLite con Online Backup API o equivalente, incorpora los medios, manifiesto, checksums, versión de esquema y estado de operación. Restauración detiene escrituras, crea copia completa previa, restaura a staging, valida integridad/esquema/medios y sustituye de forma controlada con rollback al archivo previo si falla.
 - La copia automática diaria debe correr aunque Electron esté cerrado: se propone una tarea del Programador de tareas de Windows en modo mantenimiento sin servidor REST. Se configura “ejecutar lo antes posible después de un inicio programado omitido”; si el equipo permanece apagado, no habrá copia en esa fecha y se mostrará el último resultado al próximo inicio. Retener las últimas siete copias automáticas exitosas; las manuales no se eliminan por esa política. La configuración y su comportamiento real se validarán en implementación.
 - Distribución final incluye runtime Java 21 mínimo necesario en recursos de la app y la aplicación compilada. Node, npm, Maven y herramientas de desarrollo no se solicitan al vendedor. Los datos permanecen fuera de recursos instalados para sobrevivir actualizaciones/reinstalaciones.
-- Exportar con AES-256-GCM y clave derivada de contraseña por Argon2id; salt y nonce aleatorios y parámetros Argon2id versionados en los metadatos del archivo. Solicitar la contraseña al exportar y nuevamente al restaurar. Nunca almacenar contraseña ni clave derivada. Verificar autenticidad e integridad antes de aceptar la restauración. El dueño conserva la contraseña; perderla impide abrir esa exportación. La biblioteca Java de Argon2id/cifrado se seleccionará tras revisar compatibilidad con Java 21, mantenimiento y licencia. PIN hash y secreto de desbloqueo no se confunden con cifrado de backup.
+- Exportar con AES-256-GCM y clave derivada de contraseña por Argon2id; salt y nonce aleatorios y parámetros Argon2id versionados en los metadatos del archivo. Solicitar la contraseña al exportar y nuevamente al restaurar. Nunca almacenar contraseña ni clave derivada. Verificar autenticidad e integridad antes de aceptar la restauración. El dueño conserva la contraseña; perderla impide abrir esa exportación. La biblioteca Java de Argon2id/cifrado se seleccionará tras revisar compatibilidad con Java 21, mantenimiento y licencia. Esta protección de backup es independiente de la autenticación de Windows.
 

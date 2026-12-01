@@ -67,17 +67,11 @@ Para evitar saldo artificial sin un flujo de devolución, el MVP no permite canc
 
 Devoluciones físicas, `SalesReturn`, `SalesReturnItem`, `PaymentRefund`, descuentos y promociones son FUERA DEL MVP / FASE FUTURA. Su diseño se reconsiderará completo con las invariantes contables e inventario correspondientes; no se agregan tablas ni reglas de saldo sustitutas en esta etapa.
 
-## 5. PIN local y recuperación
+## 5. Acceso local
 
-El PIN de seis dígitos protege el uso casual de la aplicación para el administrador de la cuenta Windows; no es cifrado de SQLite ni protección contra código malicioso que se ejecute con ese mismo usuario. Datos y archivos siguen protegidos por ACL de Windows. Como 6 dígitos tienen entropía baja, el verificador debe usar una derivación lenta con sal única, límite de intentos y pausa; el hash permite verificación, nunca recuperar el PIN. OWASP recomienda Argon2id (mínimo de referencia 19 MiB, 2 iteraciones y paralelismo 1); debe ajustarse midiendo un equipo Windows modesto. Rechazar patrones comunes/repetidos/secuenciales y bloquear tras varios intentos, con timeout por inactividad configurable.
+Ranik Store no mantiene un segundo mecanismo de autenticación en el MVP: se abre directamente dentro de la sesión de la única cuenta Windows del propietario y depende de la protección de esa cuenta. No se almacenan PIN, verificadores, contraseñas de Windows, intentos fallidos ni estado de bloqueo de la aplicación. No existe una entidad `LocalAccessSettings` ni una migración destinada a acceso local. Esta decisión no modifica el token técnico de sesión: Electron Main lo genera y el backend lo continúa validando para las solicitudes locales.
 
-El bloqueo se valida en Electron Main y el puente no expone operaciones funcionales hasta desbloquear; al vencer el timeout de inactividad, Main vuelve a bloquear la sesión de UI. Evitar que React sea la única autoridad del PIN. Se mantiene límite de intentos e inactividad sin fijar aquí umbrales numéricos adicionales.
-
-Restablecer el PIN exige una comprobación de identidad mediante mecanismos de autenticación de Windows; no basta con que Ranik esté abierto ni con que exista una sesión Windows desbloqueada. Tras autenticar, se permite establecer un PIN nuevo sin conocer el anterior. El PIN anterior nunca se recupera ni muestra. La operación actualiza únicamente el almacenamiento local separado de SQLite de negocio para el verificador y la política de bloqueo; no elimina ni modifica SQLite de negocio, imágenes, backups ni otros archivos del negocio. La selección concreta del mecanismo de autenticación de Windows queda para implementación.
-
-La pantalla captura PIN y lo manda por el método IPC dedicado; Electron Main solo permite el caso de uso de desbloqueo y lo remite al backend por la sesión técnica protegida. El PIN vive solo en memoria durante la verificación, se limpia del formulario y no se escribe en logs, argumentos, variables de entorno o archivos. Main conserva únicamente el estado de sesión desbloqueada y vuelve a bloquear por inactividad.
-
-Fuente de referencia: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Es guía de hash de contraseñas; por sí sola no elimina el riesgo de fuerza bruta offline de un PIN corto.
+El acceso a archivos del negocio queda sujeto a los permisos de la cuenta Windows. La aplicación no cifra SQLite ni protege los datos frente a malware que se ejecute con los permisos del mismo usuario.
 
 ## 6. Respaldo diario, cifrado y restauración
 

@@ -68,7 +68,7 @@ class PersistenceIntegrationTest {
 
             assertThat(Arrays.stream(firstRun.getBean(Flyway.class).info().applied())
                     .map(info -> info.getVersion().getVersion())
-                    .toList()).containsExactly("1", "2", "3");
+                    .toList()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
         }
 
         try (ConfigurableApplicationContext secondRun = startApplication(jdbcUrl)) {
@@ -81,7 +81,7 @@ class PersistenceIntegrationTest {
                     Integer.class)).isEqualTo(1);
             assertThat(Arrays.stream(secondRun.getBean(Flyway.class).info().applied())
                     .map(info -> info.getVersion().getVersion())
-                    .toList()).containsExactly("1", "2", "3");
+                    .toList()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
         }
     }
 

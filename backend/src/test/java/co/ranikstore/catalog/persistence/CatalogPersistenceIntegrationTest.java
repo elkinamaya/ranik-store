@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import co.ranikstore.persistence.PersistenceSpikeApplication;
+import co.ranikstore.inventory.persistence.Inventory;
+import co.ranikstore.inventory.persistence.InventoryRepository;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.UUID;
@@ -35,15 +37,16 @@ class CatalogPersistenceIntegrationTest {
             ProductBaseRepository products = firstRun.getBean(ProductBaseRepository.class);
             ProductVariantRepository variants = firstRun.getBean(ProductVariantRepository.class);
             ProductImageRepository images = firstRun.getBean(ProductImageRepository.class);
+            InventoryRepository inventories = firstRun.getBean(InventoryRepository.class);
             JdbcTemplate jdbc = firstRun.getBean(JdbcTemplate.class);
 
             assertThat(jdbc.queryForObject("PRAGMA foreign_keys", Integer.class)).isEqualTo(1);
             assertThat(Arrays.stream(firstRun.getBean(Flyway.class).info().applied())
                     .map(info -> info.getVersion().getVersion())
-                    .toList()).containsExactly("1", "2", "3");
+                    .toList()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
             assertThat(jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'inventory'",
-                    Integer.class)).isZero();
+                    Integer.class)).isEqualTo(1);
 
             ProductCategory category = categories.saveAndFlush(
                     new ProductCategory("  Café   Especial  ", "Productos de café"));
@@ -78,8 +81,10 @@ class CatalogPersistenceIntegrationTest {
             ProductVariant firstVariant = variants.saveAndFlush(new ProductVariant(
                     product, "RANIK-SV-250", 250, ProductVariant.GrindMode.WHOLE_BEAN, 28000L, 3));
             firstVariantId = firstVariant.getId();
+            inventories.saveAndFlush(new Inventory(firstVariant));
             ProductVariant secondVariant = variants.saveAndFlush(new ProductVariant(
                     product, "RANIK-SV-500", 500, ProductVariant.GrindMode.GROUND, 52000L, 2));
+            inventories.saveAndFlush(new Inventory(secondVariant));
 
             assertThat(variants.findAllByBaseProduct_Id(baseProductId))
                     .extracting(ProductVariant::getSku)
@@ -210,6 +215,7 @@ class CatalogPersistenceIntegrationTest {
 
             ProductVariant maxLengthSku = variants.saveAndFlush(new ProductVariant(
                     product, "S".repeat(40), 100, ProductVariant.GrindMode.GROUND, 0L, 0));
+            inventories.saveAndFlush(new Inventory(maxLengthSku));
             assertThat(maxLengthSku.getSku()).hasSize(40);
             assertSqlConstraintFailure(jdbc, """
                     INSERT INTO product_variant
@@ -256,6 +262,8 @@ class CatalogPersistenceIntegrationTest {
                     "SELECT COUNT(*) FROM product_base WHERE id = ?", Integer.class, baseProductId)).isEqualTo(1);
             assertThat(jdbc.queryForObject(
                     "SELECT COUNT(*) FROM product_variant WHERE id = ?", Integer.class, firstVariantId)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory", Integer.class)).isEqualTo(3);
+            assertThat(jdbc.queryForObject("SELECT MIN(quantity_on_hand) FROM inventory", Integer.class)).isZero();
             assertThat(jdbc.queryForObject(
                     "SELECT COUNT(*) FROM product_image WHERE base_product_id = ? AND is_primary = 1",
                     Integer.class, baseProductId)).isEqualTo(1);
@@ -267,10 +275,13 @@ class CatalogPersistenceIntegrationTest {
             ProductBaseRepository products = secondRun.getBean(ProductBaseRepository.class);
             ProductVariantRepository variants = secondRun.getBean(ProductVariantRepository.class);
             ProductImageRepository images = secondRun.getBean(ProductImageRepository.class);
+            InventoryRepository inventories = secondRun.getBean(InventoryRepository.class);
 
             assertThat(categories.findById(categoryId)).isPresent();
             assertThat(products.findById(baseProductId).orElseThrow().getName()).isEqualTo("Sierra Verde");
             assertThat(variants.findAllByBaseProduct_Id(baseProductId)).hasSize(3);
+            assertThat(inventories.count()).isEqualTo(3);
+            assertThat(inventories.findAll()).extracting(Inventory::getQuantityOnHand).containsOnly(0);
             assertThat(images.findAllByBaseProduct_IdOrderByDisplayOrderAsc(baseProductId)).hasSize(2);
             assertThat(jdbc.queryForObject(
                     "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '1' AND success = 1",
@@ -281,9 +292,12 @@ class CatalogPersistenceIntegrationTest {
             assertThat(jdbc.queryForObject(
                     "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '3' AND success = 1",
                     Integer.class)).isEqualTo(1);
+            assertThat(jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '4' AND success = 1",
+                    Integer.class)).isEqualTo(1);
             assertThat(Arrays.stream(secondRun.getBean(Flyway.class).info().applied())
                     .map(info -> info.getVersion().getVersion())
-                    .toList()).containsExactly("1", "2", "3");
+                    .toList()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
         }
     }
 
