@@ -26,7 +26,10 @@ export function validateVariantFields(value: {
   if (!value.priceCop.trim() || !Number.isSafeInteger(price) || price < 0) {
     errors.priceCop = 'El precio debe ser un entero no negativo que pueda representarse sin pérdida de precisión.';
   }
-  if (!value.minimumStock.trim() || !Number.isInteger(minimumStock) || minimumStock < 0 || minimumStock > 2_147_483_647) {
+  if (!/^[0-9]+$/.test(value.minimumStock)
+      || !Number.isSafeInteger(minimumStock)
+      || minimumStock < 0
+      || minimumStock > 2_147_483_647) {
     errors.minimumStock = 'El stock mínimo debe ser un entero no negativo.';
   }
 

@@ -6,8 +6,10 @@ import co.ranikstore.inventory.api.dto.response.InventoryMovementResponse;
 import co.ranikstore.inventory.api.dto.response.InventoryResponse;
 import co.ranikstore.inventory.persistence.InventoryMovement;
 import co.ranikstore.inventory.service.InventoryService;
+import co.ranikstore.inventory.service.InventoryService.InventoryAvailability;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,14 +35,16 @@ public class InventoryController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "sku") String sort,
             @RequestParam(defaultValue = "asc") String direction) {
-        return PageResponse.from(
-                inventory.listInventories(search, InventoryPageRequest.inventory(page, size, sort, direction)),
-                InventoryResponse::from);
+        var results = inventory.listInventories(search, InventoryPageRequest.inventory(page, size, sort, direction));
+        Map<String, InventoryAvailability> availability = inventory.availabilities(results.getContent());
+        return PageResponse.from(results, item -> InventoryResponse.from(
+                item, availability.get(item.getVariant().getId())));
     }
 
     @GetMapping("/variants/{variantId}")
     public InventoryResponse getByVariant(@PathVariable String variantId) {
-        return InventoryResponse.from(inventory.getByVariantId(variantId));
+        var result = inventory.getByVariantId(variantId);
+        return InventoryResponse.from(result, inventory.availability(variantId));
     }
 
     @GetMapping("/variants/{variantId}/movements")

@@ -6,7 +6,10 @@ export interface InventoryItem {
   productId: string;
   productName: string;
   quantityOnHand: number;
+  quantityReserved: number;
+  quantityAvailable: number;
   minimumStock: number;
+  variantActive: boolean;
   updatedAt: string;
 }
 

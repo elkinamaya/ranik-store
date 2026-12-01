@@ -20,6 +20,12 @@ export interface CsvExportResult {
   saved: boolean;
 }
 
+export type PdfDocumentType = 'order' | 'payment' | 'delivery';
+
+export interface PdfExportResult {
+  saved: boolean;
+}
+
 export interface StoreLogoSelectionResult {
   uploaded: boolean;
 }
@@ -27,6 +33,7 @@ export interface StoreLogoSelectionResult {
 export interface RanikBridge {
   ping(): Promise<PingResult>;
   exportReportCsv(fileName: string, csv: string): Promise<CsvExportResult>;
+  exportDocumentPdf(type: PdfDocumentType, id: string): Promise<PdfExportResult>;
   selectStoreLogo(): Promise<StoreLogoSelectionResult>;
   getStoreLogo(): Promise<string | null>;
   api: {

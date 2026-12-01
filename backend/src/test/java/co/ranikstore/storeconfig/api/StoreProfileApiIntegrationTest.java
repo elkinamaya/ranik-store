@@ -54,7 +54,7 @@ class StoreProfileApiIntegrationTest {
     void profileIsSessionProtectedValidatesPersistsAndStoresLogoOutsideTheDatabase() throws Exception {
         assertThat(context.getBean(Flyway.class).info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertUnauthorized(request("GET", "/api/store-profile", null, null));
         assertUnauthorized(request("PUT", "/api/store-profile", "{}", null));
         assertUnauthorized(requestBytes("PUT", "/api/store-profile/logo", new byte[0], "image/png", null));

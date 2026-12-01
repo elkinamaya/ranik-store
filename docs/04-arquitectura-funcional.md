@@ -15,7 +15,7 @@ Se mantiene el monolito modular validado: Electron + React/TypeScript/Vite y una
 - `payments`: Payment; dueño del registro de dinero realmente recibido y cálculo del saldo del pedido.
 - `shipping`: Shipment y cumplimiento a domicilio/recogida; coordina consumo de reservas con Orders/Inventory.
 - `reports`: consultas agregadas separando ventas, recaudos y cuentas por cobrar; no duplica tablas transaccionales.
-- `documents`: genera PDF local para pedidos, pagos y entregas; Electron permite guardar/imprimir/compartir manualmente.
+- `documents`: genera PDF local para pedidos, pagos y entregas desde snapshots; expone los endpoints de documentos y no altera datos transaccionales.
 - `storeconfig`: StoreProfile y preferencias comerciales/locale.
 - `backup`: BackupHistory y casos de copia/restauración de DB y medios; modo mantenimiento independiente.
 - `shared`: errores API, reloj, configuración, formatos y componentes comunes mínimos. No convertirlo en un cajón de reglas de negocio.
@@ -35,7 +35,7 @@ co.ranikstore
   payments/{api,application,domain,persistence}
   shipping/{api,application,domain,persistence}
   reports/{api,application,persistence}
-  documents/{application,rendering}
+  documents/{api,application,rendering}
   storeconfig/{api,application,persistence}
   backup/{api,application,infrastructure,persistence}
   shared/{api,domain,infrastructure}
@@ -117,6 +117,8 @@ Ranik Store se abre directamente dentro de la sesión de la única cuenta Window
 El perfil único del negocio se persiste en SQLite. El logo elegido mediante el diálogo nativo se valida y almacena fuera de la carpeta de instalación, bajo `app.getPath('userData')`; React no recibe rutas locales ni acceso genérico al sistema de archivos.
 
 PDF se genera localmente desde snapshots del pedido/pago/entrega, con perfil y logo actual donde corresponda. Se exporta mediante diálogo Save As de Electron y después el propietario lo imprime o adjunta en WhatsApp de forma manual. Nunca se etiqueta “factura electrónica”.
+
+Los endpoints son `GET /api/documents/orders/{orderId}.pdf`, `GET /api/documents/payments/{paymentId}.pdf` y `GET /api/documents/shipments/{shipmentId}.pdf`. Apache PDFBox 3.0.8 (Apache License 2.0) genera los archivos en Java; Electron Main valida la respuesta PDF y abre el diálogo nativo para guardarla. Los importes se expresan en COP sin decimales y las fechas se muestran en `America/Bogota`. Los documentos incluyen snapshots históricos, el perfil/logo cuando existen y un aviso de que no son fiscales. El saldo posterior a pagos registrados antes de V10 queda explícitamente no disponible; no se reconstruye. Los PDFs se generan bajo demanda y no cambian pedidos ni pagos.
 
 ### Reutilización y calidad
 

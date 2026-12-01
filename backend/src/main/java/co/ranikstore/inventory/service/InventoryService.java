@@ -10,6 +10,8 @@ import co.ranikstore.inventory.persistence.InventoryRepository;
 import co.ranikstore.orders.domain.ReservationStatus;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.Page;
@@ -138,6 +140,30 @@ public class InventoryService {
         long available = inventory.getQuantityOnHand() - reserved;
         if (available < 0) throw new IllegalStateException("Las reservas superan las existencias físicas.");
         return new InventoryAvailability(inventory.getQuantityOnHand(), reserved, available);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, InventoryAvailability> availabilities(List<Inventory> inventoryRecords) {
+        if (inventoryRecords.isEmpty()) return Map.of();
+        List<String> variantIds = inventoryRecords.stream()
+                .map(record -> record.getVariant().getId())
+                .toList();
+        Map<String, Long> reservedByVariant = new HashMap<>();
+        for (InventoryReservationRepository.ReservedQuantity total :
+                reservations.sumQuantitiesByVariantIdsAndStatus(variantIds, ReservationStatus.RESERVED)) {
+            reservedByVariant.put(total.getVariantId(), total.getQuantity());
+        }
+
+        Map<String, InventoryAvailability> result = new HashMap<>();
+        for (Inventory record : inventoryRecords) {
+            String variantId = record.getVariant().getId();
+            long physical = record.getQuantityOnHand();
+            long reserved = reservedByVariant.getOrDefault(variantId, 0L);
+            long available = physical - reserved;
+            if (available < 0) throw new IllegalStateException("Las reservas superan las existencias físicas.");
+            result.put(variantId, new InventoryAvailability(physical, reserved, available));
+        }
+        return result;
     }
 
     private InventoryMovement applyMovement(

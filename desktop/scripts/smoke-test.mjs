@@ -75,6 +75,10 @@ function runElectron(args, expectedResult, { hold = false } = {}) {
         assert.equal(code, 0, `Electron terminó con código ${code}.\n${stdout}\n${stderr}`);
         assert.ok(stdout.includes(`${expectedResult}\n`), `Falta ${expectedResult}.\n${stdout}\n${stderr}`);
         if (expectedResult === 'SMOKE_RENDERER=ok') {
+          assert.ok(stdout.includes('SMOKE_INVENTORY_ENTRY=ok\n'), `No se verificó la entrada de inventario desde la interfaz.\n${stdout}\n${stderr}`);
+          assert.ok(stdout.includes('SMOKE_DOCUMENTS_PDF=ok\n'), `No se verificó la exportación de PDF.\n${stdout}\n${stderr}`);
+          assert.ok(stdout.includes('SMOKE_ORDER_QUANTITIES=ok\n'), `No se verificó la captura de cantidades de pedidos.\n${stdout}\n${stderr}`);
+          assert.ok(stdout.includes('SMOKE_ORDER_CANCELLATION=ok\n'), `No se verificó la cancelación desde la interfaz.\n${stdout}\n${stderr}`);
           assert.ok(backendPid, `No se recibió el PID Java.\n${stdout}`);
           await assertProcessStopped(backendPid);
         }

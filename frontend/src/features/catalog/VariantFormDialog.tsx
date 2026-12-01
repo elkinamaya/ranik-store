@@ -20,7 +20,7 @@ export function VariantFormDialog({ variant, saving, onClose, onSave }: VariantF
   const [presentationGrams, setPresentationGrams] = useState(String(variant?.presentationGrams ?? ''));
   const [grindMode, setGrindMode] = useState(variant?.grindMode ?? 'GROUND');
   const [priceCop, setPriceCop] = useState(variant ? String(variant.priceCop) : '');
-  const [minimumStock, setMinimumStock] = useState(String(variant?.minimumStock ?? '0'));
+  const [minimumStock, setMinimumStock] = useState(variant ? String(variant.minimumStock) : '');
   const [errors, setErrors] = useState<Partial<Record<keyof ProductVariantInput | 'form', string>>>({});
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -46,7 +46,8 @@ export function VariantFormDialog({ variant, saving, onClose, onSave }: VariantF
       <form className="variant-form" onSubmit={(event) => void submit(event)} noValidate>
         {errors.form && <ErrorState title={errors.form} />}
         <Input label="SKU" name="variant-sku" autoFocus required maxLength={40} value={sku}
-          hint="Se guarda en mayúsculas; debe ser único en el catálogo." error={errors.sku}
+          hint="Código único de la variante para identificarla. Ej.: HUI-250-MOL (Huila, 250 g, molido)."
+          error={errors.sku}
           onChange={(event) => setSku(event.target.value)} />
         <div className="variant-form-grid">
           <Input label="Peso de presentación (g)" name="variant-weight" type="number" min={1} step={1} required
@@ -57,8 +58,13 @@ export function VariantFormDialog({ variant, saving, onClose, onSave }: VariantF
             error={errors.grindMode} onChange={(event) => setGrindMode(event.target.value as GrindMode)} />
           <Input label="Precio (COP)" name="variant-price" type="number" min={0} step={1} required
             value={priceCop} error={errors.priceCop} onChange={(event) => setPriceCop(event.target.value)} />
-          <Input label="Stock mínimo" name="variant-minimum-stock" type="number" min={0} step={1} required
-            value={minimumStock} error={errors.minimumStock} onChange={(event) => setMinimumStock(event.target.value)} />
+          <Input label="Stock mínimo" name="variant-minimum-stock" type="text" inputMode="numeric"
+            pattern="[0-9]*" maxLength={10} required
+            value={minimumStock} error={errors.minimumStock}
+            hint="Umbral de reposición; no define las existencias iniciales."
+            onChange={(event) => {
+              if (/^\d*$/.test(event.target.value)) setMinimumStock(event.target.value);
+            }} />
         </div>
         <p className="variant-inventory-note">
           El inventario de cada variante inicia en cero. Registra entradas y ajustes desde la sección Inventario.

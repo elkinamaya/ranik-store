@@ -91,7 +91,9 @@ Restaurar requiere cerrar backend/escritores, pedir contraseña, descifrar en st
 
 ## 7. PDF y distribución
 
-PDF locales: resumen de pedido, recibo informativo de pago recibido y entrega/recogida. Son comprobantes no fiscales. Guardar/imprimir/adjuntar manualmente con diálogo de archivo Electron; no integrar WhatsApp. Seleccionar librería después de revisar licencia, UTF-8, fuentes locales y distribución offline.
+PDF locales: comprobante de pedido, recibo informativo de pago recibido y resumen de entrega/recogida. Son comprobantes comerciales no fiscales. Apache PDFBox 3.0.8 (Apache License 2.0) genera los documentos en el backend Java 21, sin servicio externo; Electron Main valida el PDF y usa el diálogo nativo Save As para guardarlo. No se integra impresión directa ni WhatsApp. Los documentos usan perfil/logo cuando están disponibles, COP entero, fechas de `America/Bogota` y los datos históricos del pedido y pago; no se modifican las transacciones.
+
+V10 añade a Payment el snapshot nullable e inmutable `balance_after_cop`, capturado en la transacción del pago. La migración no hace backfill: los pagos anteriores a V10 conservan NULL y su comprobante declara que el saldo posterior no está disponible en lugar de reconstruirlo desde el pedido actual.
 
 El instalador posterior debe incluir Java Runtime 21 mínimo, personalizado con `jlink` tras validar módulos requeridos por Spring/JDBC; backend se copia a recursos de aplicación, no userData. Node/Vite/Maven permanecen solo en desarrollo. SQLite, imágenes, logo, backups e historial quedan en `%LOCALAPPDATA%` o ubicación de usuario Windows estable, fuera de carpeta instalación. Actualización/reinstalación reemplaza aplicación, no datos; migración ocurre después de backup validado y no se desinstala el directorio de datos.
 

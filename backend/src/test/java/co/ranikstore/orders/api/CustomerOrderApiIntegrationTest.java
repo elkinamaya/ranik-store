@@ -19,17 +19,29 @@ import co.ranikstore.inventory.persistence.InventoryMovementRepository;
 import co.ranikstore.inventory.persistence.InventoryReservationRepository;
 import co.ranikstore.inventory.service.InventoryService;
 import co.ranikstore.orders.domain.ReservationStatus;
+import co.ranikstore.payments.persistence.Payment;
+import co.ranikstore.payments.persistence.PaymentRepository;
 import co.ranikstore.persistence.PersistenceSpikeApplication;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import javax.imageio.ImageIO;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,12 +67,14 @@ class CustomerOrderApiIntegrationTest {
     private HttpClient client;
     private ObjectMapper json;
     private String baseUrl;
+    private Path mediaDirectory;
     private String variantId;
     private String productId;
     private Customer customer;
 
     @BeforeEach
     void startHttpApplication() {
+        mediaDirectory = temporaryDirectory.resolve("store-media");
         context = (ServletWebServerApplicationContext) new SpringApplicationBuilder(PersistenceSpikeApplication.class)
                 .web(WebApplicationType.SERVLET)
                 .properties(
@@ -73,6 +87,7 @@ class CustomerOrderApiIntegrationTest {
                         "server.address=127.0.0.1",
                         "server.port=0",
                         "ranik.desktop.session-token=" + TOKEN,
+                        "ranik.store-profile.media-directory=" + mediaDirectory,
                         "spring.main.banner-mode=off")
                 .run();
         client = HttpClient.newHttpClient();
@@ -100,7 +115,7 @@ class CustomerOrderApiIntegrationTest {
     void createsConfirmsDispatchesAndDeliversRegisteredCustomerOrder() throws Exception {
         assertThat(context.getBean(Flyway.class).info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertUnauthorized(request("GET", "/api/orders", null, false));
         assertUnauthorized(request("POST", "/api/orders", "{}", false));
 
@@ -240,6 +255,9 @@ class CustomerOrderApiIntegrationTest {
         JsonNode cancelled = json.readTree(request("GET", "/api/orders/" + orderId, null, true).body());
         assertThat(cancelled.get("status").asText()).isEqualTo("CANCELADO");
         assertThat(cancelled.get("shipment").get("status").asText()).isEqualTo("CANCELLED");
+        List<String> reasons = new ArrayList<>();
+        for (JsonNode entry : cancelled.get("history")) reasons.add(entry.get("reason").asText());
+        assertThat(reasons).contains("Cliente desistió");
         var reservation = context.getBean(InventoryReservationRepository.class)
                 .findAllByOrderItem_Order_Id(orderId).get(0);
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.RELEASED);
@@ -248,6 +266,22 @@ class CustomerOrderApiIntegrationTest {
                 "UPDATE inventory_reservation SET status = 'RESERVED', released_at = NULL WHERE id = ?",
                 reservation.getId()))
                 .hasRootCauseInstanceOf(SQLiteException.class);
+    }
+
+    @Test
+    void cancelsReceivedOrderWithoutShipmentAndPreservesReason() throws Exception {
+        JsonNode created = json.readTree(request("POST", "/api/orders", homeOrderBody(null, 1), true).body());
+        String orderId = created.get("id").asText();
+
+        assertThat(request("POST", "/api/orders/" + orderId + "/cancel",
+                "{\"reason\":\"Cliente desistió antes de confirmar\"}", true).statusCode()).isEqualTo(200);
+
+        JsonNode cancelled = json.readTree(request("GET", "/api/orders/" + orderId, null, true).body());
+        assertThat(cancelled.get("status").asText()).isEqualTo("CANCELADO");
+        assertThat(cancelled.get("shipment").isNull()).isTrue();
+        List<String> reasons = new ArrayList<>();
+        for (JsonNode entry : cancelled.get("history")) reasons.add(entry.get("reason").asText());
+        assertThat(reasons).contains("Cliente desistió antes de confirmar");
     }
 
     @Test
@@ -417,6 +451,12 @@ class CustomerOrderApiIntegrationTest {
                 .get("status").asText()).isEqualTo("RECIBIDO");
 
         assertThat(request("POST", "/api/orders/" + orderId + "/confirm", null, true).statusCode()).isEqualTo(200);
+        JsonNode reservedInventory = json.readTree(
+                request("GET", "/api/inventory/variants/" + variantId, null, true).body());
+        assertThat(reservedInventory.get("quantityOnHand").asInt()).isEqualTo(5);
+        assertThat(reservedInventory.get("quantityReserved").asLong()).isEqualTo(1);
+        assertThat(reservedInventory.get("quantityAvailable").asLong()).isEqualTo(4);
+        assertThat(reservedInventory.get("variantActive").asBoolean()).isTrue();
         String shipmentId = json.readTree(request("GET", "/api/orders/" + orderId, null, true).body())
                 .get("shipment").get("id").asText();
         assertThat(request("POST", "/api/orders/" + orderId + "/preparation", null, true).statusCode()).isEqualTo(200);
@@ -537,6 +577,148 @@ class CustomerOrderApiIntegrationTest {
                 .isEqualTo(400);
     }
 
+    @Test
+    void storesImmutablePaymentBalanceSnapshotsAndGeneratesCommercialPdfs() throws Exception {
+        JsonNode created = json.readTree(request("POST", "/api/orders", homeOrderBody(null, 2), true).body());
+        String orderId = created.get("id").asText();
+
+        assertUnauthorizedBytes(
+                requestBytes("GET", "/api/documents/orders/" + orderId + ".pdf", null, null, false));
+        updateStoreProfile();
+        byte[] orderWithoutLogo = requestBytes(
+                "GET", "/api/documents/orders/" + orderId + ".pdf", null, null, true).body();
+        String initialOrderText = pdfText(orderWithoutLogo);
+        assertThat(initialOrderText)
+                .contains("COMPROBANTE DE PEDIDO")
+                .contains("Comprador ocasional")
+                .contains("Café pedido")
+                .contains("ORD-")
+                .contains("WhatsApp")
+                .contains("Envío a domicilio")
+                .contains("COP 25.000")
+                .contains("COP 55.000")
+                .contains("Sin pagos recibidos")
+                .contains("No es factura electrónica");
+        assertThat(pdfHasImage(orderWithoutLogo)).isFalse();
+
+        ProductBaseService products = context.getBean(ProductBaseService.class);
+        products.update(
+                productId, new ProductBaseData("Producto renombrado", null, null, null, null, null, null, null));
+        context.getBean(ProductVariantService.class).update(
+                variantId, new ProductVariantData("ORD-ACTUAL", 500, "WHOLE_BEAN", 30000L, 3));
+
+        HttpResponse<byte[]> logoUploaded = requestBytes(
+                "PUT", "/api/store-profile/logo", tinyPng(), "image/png", true);
+        assertThat(logoUploaded.statusCode()).isEqualTo(200);
+
+        HttpResponse<String> partialPayment = request(
+                "POST",
+                "/api/orders/" + orderId + "/payments",
+                """
+                {"method":"TRANSFER","amountReceivedCop":10000,"reference":"REF-123"}
+                """,
+                true);
+        assertThat(partialPayment.statusCode()).isEqualTo(201);
+        String firstPaymentId = json.readTree(partialPayment.body()).get("id").asText();
+        PaymentRepository payments = context.getBean(PaymentRepository.class);
+        assertThat(payments.findById(firstPaymentId).orElseThrow().getBalanceAfterCop()).isEqualTo(45000L);
+
+        HttpResponse<String> editedOrder = request(
+                "PUT", "/api/orders/" + orderId, homeOrderBody(null, 1), true);
+        assertThat(editedOrder.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(editedOrder.body()).get("totalCop").asLong()).isEqualTo(35000L);
+        assertThat(payments.findById(firstPaymentId).orElseThrow().getBalanceAfterCop()).isEqualTo(45000L);
+
+        byte[] paymentPdf = requestBytes(
+                "GET", "/api/documents/payments/" + firstPaymentId + ".pdf", null, null, true).body();
+        String paymentText = pdfText(paymentPdf);
+        assertThat(paymentText)
+                .contains("COMPROBANTE DE PAGO")
+                .contains("REF-123")
+                .contains("Transferencia")
+                .contains("COP 10.000")
+                .contains("COP 45.000");
+        assertThat(pdfHasImage(paymentPdf)).isTrue();
+
+        HttpResponse<String> fullPayment = request(
+                "POST",
+                "/api/orders/" + orderId + "/payments",
+                "{\"method\":\"CASH\",\"amountReceivedCop\":25000}",
+                true);
+        assertThat(fullPayment.statusCode()).isEqualTo(201);
+        String fullPaymentId = json.readTree(fullPayment.body()).get("id").asText();
+        assertThat(payments.findById(fullPaymentId).orElseThrow().getBalanceAfterCop()).isZero();
+
+        assertThat(request(
+                "POST",
+                "/api/payments/" + firstPaymentId + "/void",
+                "{\"reason\":\"Registro erróneo de prueba\"}",
+                true).statusCode()).isEqualTo(200);
+        assertThat(payments.findById(firstPaymentId).orElseThrow().getBalanceAfterCop()).isEqualTo(45000L);
+        assertThat(requestBytes(
+                "GET", "/api/documents/payments/" + firstPaymentId + ".pdf", null, null, true).statusCode())
+                .isEqualTo(409);
+
+        JsonNode confirmed = json.readTree(request("POST", "/api/orders/" + orderId + "/confirm", null, true).body());
+        String shipmentId = confirmed.get("shipment").get("id").asText();
+        byte[] deliveryPdf = requestBytes(
+                "GET", "/api/documents/shipments/" + shipmentId + ".pdf", null, null, true).body();
+        String deliveryText = pdfText(deliveryPdf);
+        assertThat(deliveryText)
+                .contains("RESUMEN DE ENTREGA")
+                .contains("Destinatario")
+                .contains("Calle 1 # 2-3")
+                .contains("Pendiente")
+                .contains("Producto renombrado")
+                .contains("ORD-ACTUAL")
+                .contains("500 g");
+        assertThat(pdfHasImage(deliveryPdf)).isTrue();
+
+        HttpResponse<String> pickup = request(
+                "POST",
+                "/api/orders",
+                pickupOrderBody(),
+                true);
+        assertThat(pickup.statusCode()).isEqualTo(201);
+        String pickupId = json.readTree(pickup.body()).get("id").asText();
+        String pickupText = pdfText(requestBytes(
+                "GET", "/api/documents/orders/" + pickupId + ".pdf", null, null, true).body());
+        assertThat(pickupText)
+                .contains("Comprador presencial")
+                .contains("Presencial")
+                .contains("Recogida en tienda")
+                .contains("Sin pagos recibidos")
+                .doesNotContain("Calle 1 # 2-3");
+
+        JsonNode legacyOrder = json.readTree(request("POST", "/api/orders", pickupOrderBody(), true).body());
+        String legacyPaymentId = UUID.randomUUID().toString();
+        long now = Instant.now().toEpochMilli();
+        context.getBean(JdbcTemplate.class).update(
+                """
+                INSERT INTO payment(
+                    id, order_id, method, amount_received_cop, received_at, status, created_at, version)
+                VALUES (?, ?, 'CASH', 1000, ?, 'RECEIVED', ?, 0)
+                """,
+                legacyPaymentId,
+                legacyOrder.get("id").asText(),
+                now,
+                now);
+        byte[] legacyPaymentPdf = requestBytes(
+                "GET", "/api/documents/payments/" + legacyPaymentId + ".pdf", null, null, true).body();
+        assertThat(pdfText(legacyPaymentPdf))
+                .contains("Saldo pendiente después del pago")
+                .contains("No disponible")
+                .contains("pago registrado antes de V10")
+                .contains("no se reconstruye");
+
+        assertThat(requestBytes(
+                "GET",
+                "/api/documents/orders/00000000-0000-0000-0000-000000000000.pdf",
+                null,
+                null,
+                true).statusCode()).isEqualTo(404);
+    }
+
     private VariantFixture createVariant(String suffix) {
         ProductCategory category = context.getBean(CategoryService.class)
                 .create(new CategoryData("Pedidos " + suffix, null));
@@ -576,6 +758,68 @@ class CustomerOrderApiIntegrationTest {
                 lines);
     }
 
+    private String pickupOrderBody() {
+        return """
+                {
+                  "customerId": null,
+                  "buyerName": "Comprador presencial",
+                  "buyerPhone": null,
+                  "channel": "PRESENCIAL",
+                  "deliveryMode": "PICKUP",
+                  "shippingCop": 0,
+                  "recipientName": null,
+                  "recipientPhone": null,
+                  "deliveryAddress": null,
+                  "notes": null,
+                  "items": [{"variantId":"%s","quantity":1}]
+                }
+                """.formatted(variantId);
+    }
+
+    private void updateStoreProfile() throws Exception {
+        HttpResponse<String> response = request(
+                "PUT",
+                "/api/store-profile",
+                """
+                {"commercialName":"Café Ranik","phone":"+57 601 555 1234",
+                 "whatsapp":"+57 300 123 4567","address":"Calle del Café 10",
+                 "city":"Bogotá","department":"Cundinamarca",
+                 "receiptDetails":"Gracias por tu compra","dateFormat":"DD/MM/YYYY"}
+                """,
+                true);
+        assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    private byte[] tinyPng() throws Exception {
+        BufferedImage image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", output);
+        return output.toByteArray();
+    }
+
+    private String pdfText(byte[] pdf) throws Exception {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return new PDFTextStripper().getText(document);
+        }
+    }
+
+    private boolean pdfHasImage(byte[] pdf) throws Exception {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            for (COSName name : document.getPage(0).getResources().getXObjectNames()) {
+                if (document.getPage(0).getResources().getXObject(name) instanceof PDImageXObject) return true;
+            }
+            return false;
+        }
+    }
+
+    private void assertUnauthorizedBytes(HttpResponse<byte[]> response) throws Exception {
+        assertThat(response.statusCode()).isEqualTo(401);
+        JsonNode error = json.readTree(response.body());
+        assertThat(error.get("code").asText()).isEqualTo("UNAUTHORIZED");
+        assertThat(new String(response.body(), java.nio.charset.StandardCharsets.UTF_8))
+                .doesNotContain(TOKEN, "stackTrace", "SQLException");
+    }
+
     private HttpResponse<String> request(String method, String path, String body, boolean authenticated)
             throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + path))
@@ -584,6 +828,16 @@ class CustomerOrderApiIntegrationTest {
         if (body == null) request.method(method, HttpRequest.BodyPublishers.noBody());
         else request.method(method, HttpRequest.BodyPublishers.ofString(body));
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<byte[]> requestBytes(
+            String method, String path, byte[] body, String contentType, boolean authenticated) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + path));
+        if (contentType != null) request.header("Content-Type", contentType);
+        if (authenticated) request.header("X-Ranik-Session", TOKEN);
+        if (body == null) request.method(method, HttpRequest.BodyPublishers.noBody());
+        else request.method(method, HttpRequest.BodyPublishers.ofByteArray(body));
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
     private void assertUnauthorized(HttpResponse<String> response) throws Exception {

@@ -53,6 +53,7 @@ Estas funciones podrán diseñarse posteriormente sin añadir ajustes de saldo a
 - No cancelar pedido con pagos vigentes `RECEIVED`; correcciones de registros de pago erróneos se anulan con razón y no representan un reembolso real.
 - Recaudos, ventas y cuentas por cobrar dan cifras distintas y conciliables; snapshots sobreviven a cambios de cliente/catálogo.
 - Restauración valida SQLite, versión, medios y copia previa; ante interrupción vuelve al archivo anterior. Los datos del negocio permanecen bajo la protección de la cuenta Windows.
+- Los PDFs comerciales usan información histórica del pedido/pago, incluyen el perfil y logo disponibles, y se guardan por el diálogo de Electron; no consultan precios actuales ni modifican pedidos/pagos. Pagos previos a V10 indican saldo posterior no disponible, sin reconstrucción.
 
 ## Decisiones tomadas en este diseño
 
@@ -74,7 +75,7 @@ Estas funciones podrán diseñarse posteriormente sin añadir ajustes de saldo a
 
 Las decisiones funcionales del MVP están cerradas. Los siguientes puntos son comprobaciones/selecciones técnicas de implementación, no bloqueos de diseño ni decisiones funcionales pendientes:
 
-- **PDF:** definir plantilla y tamaño, y seleccionar biblioteca tras revisar compatibilidad, licencias y distribución.
+- **PDF:** PDFBox 3.0.8 con licencia Apache 2.0; generación local compatible con Java 21 y guardado mediante el diálogo nativo de Electron.
 - **Windows Task Scheduler:** configurar y validar su ejecución real con la cuenta local, runtime empaquetado y comportamiento tras una hora omitida.
 - **Argon2id/cifrado:** seleccionar biblioteca Java después de verificar compatibilidad con Java 21, mantenimiento y licencia. El algoritmo de cifrado y KDF ya están aprobados: AES-256-GCM y Argon2id.
 

@@ -30,8 +30,8 @@ function errorMessage(error: unknown) {
 }
 
 function stockStatus(item: InventoryItem): { label: string; tone: 'error' | 'warning' | 'success' } {
-  if (item.quantityOnHand === 0) return { label: 'Agotado', tone: 'error' };
-  if (item.quantityOnHand <= item.minimumStock) return { label: 'Stock bajo', tone: 'warning' };
+  if (item.quantityAvailable === 0) return { label: 'Agotado', tone: 'error' };
+  if (item.quantityAvailable <= item.minimumStock) return { label: 'Stock bajo', tone: 'warning' };
   return { label: 'Suficiente', tone: 'success' };
 }
 
@@ -95,7 +95,9 @@ export function InventoryDetailPage() {
 
   async function saveMovement(movement: InventoryMovementInput) {
     await inventoryService.recordMovement(variantId, movement);
-    setToast('Movimiento de inventario registrado.');
+    setToast(movement.type === 'RECEIPT'
+      ? 'Entrada de existencias registrada.'
+      : 'Movimiento de inventario registrado.');
     setPage(0);
     setReloadKey((key) => key + 1);
   }
@@ -124,20 +126,29 @@ export function InventoryDetailPage() {
               <p>SKU {inventory.sku}</p>
             </div>
             <div className="product-heading-actions">
+              <Badge tone={inventory.variantActive ? 'success' : 'neutral'}>
+                {inventory.variantActive ? 'Activa en catálogo' : 'Inactiva en catálogo'}
+              </Badge>
               <Badge tone={stockStatus(inventory).tone}>{stockStatus(inventory).label}</Badge>
-              <Button type="button" onClick={() => setShowMovementForm(true)}>Registrar movimiento</Button>
+              <Button type="button" onClick={() => setShowMovementForm(true)}>Registrar entrada o ajuste</Button>
             </div>
           </header>
 
           <Card className="product-detail-card">
-            <h3>Existencias físicas</h3>
+            <h3>Resumen de existencias</h3>
             <dl className="product-details-grid inventory-summary">
               <div><dt>Producto</dt><dd>{inventory.productName}</dd></div>
               <div><dt>SKU</dt><dd>{inventory.sku}</dd></div>
-              <div><dt>Existencias</dt><dd>{numberFormat.format(inventory.quantityOnHand)} unidades</dd></div>
+              <div><dt>Existencias físicas</dt><dd>{numberFormat.format(inventory.quantityOnHand)} unidades</dd></div>
+              <div><dt>Reservadas</dt><dd>{numberFormat.format(inventory.quantityReserved)} unidades</dd></div>
+              <div><dt>Disponibles</dt><dd>{numberFormat.format(inventory.quantityAvailable)} unidades</dd></div>
               <div><dt>Stock mínimo</dt><dd>{numberFormat.format(inventory.minimumStock)} unidades</dd></div>
               <div><dt>Última actualización</dt><dd>{formatDate(inventory.updatedAt)}</dd></div>
             </dl>
+            <p className="inventory-help">
+              Disponibles = físicas − reservadas. El stock mínimo es un umbral de reposición; no establece
+              existencias. El estado de catálogo (activa/inactiva) es independiente del estado del inventario.
+            </p>
           </Card>
 
           <section className="inventory-history-section" aria-labelledby="inventory-history-title">

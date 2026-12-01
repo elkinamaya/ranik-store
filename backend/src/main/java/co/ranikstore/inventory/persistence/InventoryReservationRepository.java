@@ -17,7 +17,22 @@ public interface InventoryReservationRepository extends JpaRepository<InventoryR
     Long sumQuantityByVariantAndStatus(
             @Param("variantId") String variantId, @Param("status") ReservationStatus status);
 
+    @Query("""
+            select reservation.variant.id as variantId, sum(reservation.quantity) as quantity
+            from InventoryReservation reservation
+            where reservation.variant.id in :variantIds and reservation.status = :status
+            group by reservation.variant.id
+            """)
+    List<ReservedQuantity> sumQuantitiesByVariantIdsAndStatus(
+            @Param("variantIds") List<String> variantIds, @Param("status") ReservationStatus status);
+
     List<InventoryReservation> findAllByOrderItem_Order_Id(String orderId);
 
     Optional<InventoryReservation> findByOrderItem_Id(String orderItemId);
+
+    interface ReservedQuantity {
+        String getVariantId();
+
+        Long getQuantity();
+    }
 }

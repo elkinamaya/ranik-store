@@ -49,11 +49,7 @@ export function InventoryMovementFormDialog({
     setErrors(result.errors);
     if (!result.value) return;
 
-    if (type === 'ADJUSTMENT_OUT' || type === 'DAMAGE_OUT') {
-      setConfirmation(result.value);
-      return;
-    }
-    void save(result.value);
+    setConfirmation(result.value);
   }
 
   async function save(movement: InventoryMovementInput) {
@@ -74,30 +70,40 @@ export function InventoryMovementFormDialog({
     }
   }
 
-  const destructive = confirmation !== undefined;
+  const destructive = confirmation?.type === 'ADJUSTMENT_OUT' || confirmation?.type === 'DAMAGE_OUT';
   return (
     <Dialog
       size="regular"
-      title={destructive ? 'Confirmar salida de existencias' : 'Registrar movimiento'}
-      description={destructive
+      title={confirmation
+        ? destructive ? 'Confirmar salida de existencias' : 'Confirmar entrada o ajuste'
+        : 'Registrar movimiento'}
+      description={confirmation
         ? `Confirma el movimiento de ${confirmation.quantity} unidad(es) para ${sku}.`
         : `Registra un movimiento para la variante ${sku}.`}
       onClose={saving ? () => undefined : onClose}
     >
-      {destructive ? (
+      {confirmation ? (
         <div className="confirm-dialog-content">
           <p>
             Vas a registrar <strong>{movementLabels[confirmation.type].toLowerCase()}</strong> por{' '}
-            <strong>{confirmation.quantity}</strong> unidad(es). El saldo físico actual es {quantityOnHand}.
-            Esta acción quedará en el historial.
+            <strong>{confirmation.quantity}</strong> unidad(es).
+            {confirmation.type === 'RECEIPT'
+              ? ` Se agregarán a las existencias físicas actuales (${quantityOnHand}).`
+              : ` Las existencias físicas actuales son ${quantityOnHand}.`}
+            {' '}La operación quedará en el historial.
           </p>
           {errors.form && <ErrorState title={errors.form} />}
           <div className="dialog-actions">
             <Button type="button" variant="quiet" disabled={saving} onClick={() => setConfirmation(undefined)}>
               Volver
             </Button>
-            <Button type="button" variant="danger" disabled={saving} onClick={() => void save(confirmation)}>
-              {saving ? 'Registrando…' : 'Confirmar movimiento'}
+            <Button
+              type="button"
+              variant={destructive ? 'danger' : 'primary'}
+              disabled={saving}
+              onClick={() => void save(confirmation)}
+            >
+              {saving ? 'Registrando…' : confirmation.type === 'RECEIPT' ? 'Confirmar entrada' : 'Confirmar movimiento'}
             </Button>
           </div>
         </div>
@@ -114,13 +120,16 @@ export function InventoryMovementFormDialog({
           <Input
             label="Cantidad de unidades"
             name="inventory-movement-quantity"
-            type="number"
-            min={1}
-            step={1}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={10}
             required
             value={quantity}
             error={errors.quantity}
-            onChange={(event) => setQuantity(event.target.value)}
+            onChange={(event) => {
+              if (/^\d*$/.test(event.target.value)) setQuantity(event.target.value);
+            }}
           />
           <Input
             label="Motivo"
@@ -143,9 +152,7 @@ export function InventoryMovementFormDialog({
             />
             {errors.notes && <span className="field-error">{errors.notes}</span>}
           </label>
-          {(type === 'ADJUSTMENT_OUT' || type === 'DAMAGE_OUT') && (
-            <p className="inventory-form-note">Se pedirá confirmación antes de registrar esta salida.</p>
-          )}
+          <p className="inventory-form-note">Revisa y confirma el movimiento antes de registrarlo.</p>
           <footer className="dialog-actions">
             <Button type="button" variant="quiet" disabled={saving} onClick={onClose}>Cancelar</Button>
             <Button type="submit" disabled={saving}>{saving ? 'Validando…' : 'Continuar'}</Button>

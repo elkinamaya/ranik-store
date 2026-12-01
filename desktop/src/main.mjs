@@ -31,6 +31,13 @@ const reportPaths = new Set([
   '/api/reports/inventory',
 ]);
 const storeLogoMaxBytes = 2 * 1024 * 1024;
+const documentIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const documentRoutes = Object.freeze({
+  order: { path: (id) => `/api/documents/orders/${id}.pdf`, prefix: 'pedido' },
+  payment: { path: (id) => `/api/documents/payments/${id}.pdf`, prefix: 'pago' },
+  delivery: { path: (id) => `/api/documents/shipments/${id}.pdf`, prefix: 'entrega' },
+});
+const maxPdfBytes = 20 * 1024 * 1024;
 
 let backendProcess;
 let backendPort;
@@ -411,6 +418,61 @@ function registerIpcHandlers() {
     await writeFile(filePath, csv, { encoding: 'utf8' });
     return { saved: true };
   });
+
+  ipcMain.handle('ranik:export-document-pdf', async (event, request) => {
+    assertTrustedFrame(event);
+    if (!request || typeof request !== 'object' || Array.isArray(request)) {
+      throw new Error('Solicitud de comprobante inválida.');
+    }
+
+    const { type, id } = request;
+    if (typeof type !== 'string' || !Object.hasOwn(documentRoutes, type)
+        || typeof id !== 'string' || !documentIdPattern.test(id)) {
+      throw new Error('El tipo o identificador del comprobante no es válido.');
+    }
+    const document = documentRoutes[type];
+
+    const response = await fetch(`http://127.0.0.1:${backendPort}${document.path(id)}`, {
+      headers: { 'X-Ranik-Session': sessionToken },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) {
+      throw new Error(`No fue posible generar el comprobante PDF (HTTP ${response.status}).`);
+    }
+    const contentType = response.headers.get('content-type')?.split(';', 1)[0];
+    if (contentType !== 'application/pdf') {
+      throw new Error('El servicio local devolvió un formato de documento no permitido.');
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length < 8 || bytes.length > maxPdfBytes
+        || bytes.subarray(0, 5).toString('ascii') !== '%PDF-'
+        || !bytes.includes(Buffer.from('%%EOF', 'ascii'))) {
+      throw new Error('El documento PDF está vacío, supera el tamaño permitido o no es válido.');
+    }
+
+    const fileName = `ranik-${document.prefix}-${id}.pdf`;
+    if (isSmokeTest) {
+      const smokePath = path.join(app.getPath('temp'), 'ranik-store-desktop-smoke', 'document-export-probe.pdf');
+      let writtenPdf;
+      try {
+        await writeFile(smokePath, bytes);
+        writtenPdf = await readFile(smokePath);
+      } finally {
+        if (existsSync(smokePath)) await unlink(smokePath);
+      }
+      if (!writtenPdf.equals(bytes)) throw new Error('El PDF de prueba no se conservó correctamente.');
+      return { saved: true };
+    }
+
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      title: 'Guardar comprobante PDF',
+      defaultPath: path.join(app.getPath('documents'), fileName),
+      filters: [{ name: 'Documento PDF', extensions: ['pdf'] }],
+    });
+    if (canceled || !filePath) return { saved: false };
+    await writeFile(filePath, bytes);
+    return { saved: true };
+  });
 }
 
 function storeLogoContentType(bytes) {
@@ -701,9 +763,83 @@ async function runSmokeChecks() {
       && Array.isArray(inventoryData.variants.content);
   })()`, true);
   if (!reportProbes) throw new Error('Los endpoints permitidos de dashboard y reportes no respondieron como se esperaba.');
+  const reportTypeProbe = await mainWindow.webContents.executeJavaScript(`(async () => {
+    location.hash = '#/reports';
+    const waitFor = async (test) => {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (test()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return false;
+    };
+    if (!await waitFor(() => document.querySelector('[name="report-kind"]'))) {
+      return 'No se abrió el selector de reportes.';
+    }
+    const selector = document.querySelector('[name="report-kind"]');
+    const expectedSummaries = {
+      sales: 'Total vendido',
+      receipts: 'Dinero recibido',
+      receivables: 'Saldo pendiente',
+      inventory: 'Variantes',
+    };
+    const exportButtonSizes = [];
+    for (const kind of ['receipts', 'receivables', 'inventory', 'sales']) {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(selector, kind);
+      selector.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!await waitFor(() => document.querySelector('[name="report-kind"]')?.value === kind)) {
+        return 'La pantalla dejó de responder al cambiar a ' + kind + '.';
+      }
+      if (!await waitFor(() => {
+        const page = document.querySelector('.reports-page');
+        return page && (page.querySelector('[role="alert"]')
+          || page.querySelector('.report-summary')?.textContent.includes(expectedSummaries[kind]));
+      })) {
+        return 'El reporte ' + kind + ' no terminó de cargar.';
+      }
+      const reportError = document.querySelector('.reports-page [role="alert"]');
+      if (reportError) return 'Error al cargar ' + kind + ': ' + reportError.textContent;
+      if (!document.querySelector('.report-table-card')) {
+        return 'La pantalla de reportes quedó en blanco al cambiar a ' + kind + '.';
+      }
+      const exportButton = document.querySelector('.reports-toolbar > button');
+      const bounds = exportButton?.getBoundingClientRect();
+      if (!bounds) return 'No se encontró el botón Exportar CSV para ' + kind + '.';
+      exportButtonSizes.push({
+        x: Math.round(bounds.x),
+        y: Math.round(bounds.y),
+        width: Math.round(bounds.width),
+        height: Math.round(bounds.height),
+      });
+    }
+    if (exportButtonSizes.some((size) => size.x !== exportButtonSizes[0].x
+        || size.y !== exportButtonSizes[0].y
+        || size.width !== exportButtonSizes[0].width
+        || size.height !== exportButtonSizes[0].height)) {
+      return 'El botón Exportar CSV cambió de tamaño o alineación entre tipos de reporte.';
+    }
+    return true;
+  })()`, true);
+  if (reportTypeProbe !== true) {
+    throw new Error(`El smoke test del cambio entre tipos de reporte falló: ${reportTypeProbe}`);
+  }
   const paymentUiProbe = await mainWindow.webContents.executeJavaScript(`(async () => {
     const request = window.ranik.api.request;
     const suffix = Date.now();
+    const waitFor = async (test) => {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (test()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return false;
+    };
+    const setInputValue = (input, value) => {
+      const prototype = input instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, 'value').set.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
     const categoryResponse = await request({
       path: '/api/catalog/categories',
       method: 'POST',
@@ -728,6 +864,32 @@ async function runSmokeChecks() {
     });
     if (productResponse.status !== 201) return 'No se pudo crear el producto de prueba.';
     const product = JSON.parse(productResponse.body);
+    location.hash = '#/catalog/products/' + product.id + '/variants';
+    const newVariantButton = await waitFor(() => [...document.querySelectorAll('button')]
+      .find((button) => button.textContent.includes('Nueva variante')));
+    if (!newVariantButton) return 'No se abrió la pantalla de variantes para probar el stock mínimo.';
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent.includes('Nueva variante')).click();
+    if (!await waitFor(() => document.querySelector('[name="variant-minimum-stock"]'))) {
+      return 'No se abrió el formulario para crear una variante.';
+    }
+    const minimumStockInput = document.querySelector('[name="variant-minimum-stock"]');
+    if (minimumStockInput.value !== '') return 'El stock mínimo de una variante nueva no empezó vacío.';
+    setInputValue(minimumStockInput, '5');
+    if (!await waitFor(() => minimumStockInput.value === '5')) {
+      return 'No se pudo escribir directamente el stock mínimo 5.';
+    }
+    setInputValue(minimumStockInput, '0');
+    setInputValue(document.querySelector('[name="variant-sku"]'), 'SMOKE-UI-' + suffix);
+    setInputValue(document.querySelector('[name="variant-weight"]'), '250');
+    setInputValue(document.querySelector('[name="variant-price"]'), '23000');
+    [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Crear variante').click();
+    if (!await waitFor(() => [...document.querySelectorAll('.variants-table tbody tr')]
+      .some((row) => row.cells[0].textContent.trim() === 'SMOKE-UI-' + suffix
+        && row.cells[4].textContent.trim() === '0'))) {
+      return 'No se guardó una variante nueva con stock mínimo cero.';
+    }
     const variantResponse = await request({
       path: '/api/catalog/products/' + product.id + '/variants',
       method: 'POST',
@@ -760,14 +922,178 @@ async function runSmokeChecks() {
     });
     if (orderResponse.status !== 201) return 'No se pudo crear el pedido de prueba.';
     const order = JSON.parse(orderResponse.body);
-    location.hash = '#/orders/' + order.id;
-    const waitFor = async (test) => {
-      for (let attempt = 0; attempt < 50; attempt += 1) {
-        if (test()) return true;
-        await new Promise((resolve) => setTimeout(resolve, 100));
+    location.hash = '#/orders';
+    if (!await waitFor(() => [...document.querySelectorAll('.orders-toolbar-action button')]
+      .find((button) => button.textContent.includes('Nuevo pedido')))) {
+      return 'No se pudo abrir la creación de pedidos para probar cantidades.';
+    }
+    [...document.querySelectorAll('.orders-toolbar-action button')]
+      .find((button) => button.textContent.includes('Nuevo pedido')).click();
+    if (!await waitFor(() => document.querySelector('[name="order-buyer-name"]'))) {
+      return 'No se abrió el formulario de nuevo pedido.';
+    }
+    setInputValue(document.querySelector('[name="order-buyer-name"]'), 'Comprador de cantidades ' + suffix);
+    setInputValue(document.querySelector('[name="order-recipient-name"]'), 'Receptor de cantidades');
+    setInputValue(document.querySelector('#order-delivery-address'), 'Dirección de cantidades');
+    setInputValue(document.querySelector('[name="order-variant-search"]'), variant.sku);
+    if (!await waitFor(() => [...document.querySelectorAll('.order-variant-option')]
+      .some((row) => row.textContent.includes(variant.sku)))) {
+      return 'No se encontró la variante en el formulario de pedidos.';
+    }
+    [...document.querySelectorAll('.order-variant-option')]
+      .find((row) => row.textContent.includes(variant.sku))
+      .querySelector('button').click();
+    if (!await waitFor(() => document.querySelector('.order-quantity'))) {
+      return 'No se añadió la variante al pedido.';
+    }
+    const orderQuantityInput = document.querySelector('.order-quantity');
+    if (orderQuantityInput.value !== '') return 'La cantidad de un nuevo producto no empezó vacía.';
+    setInputValue(orderQuantityInput, '5');
+    if (!await waitFor(() => orderQuantityInput.value === '5')) {
+      return 'Escribir 5 en la cantidad del pedido no produjo exactamente 5.';
+    }
+    for (const invalidQuantity of ['5x', '-5', '5.5']) {
+      setInputValue(orderQuantityInput, invalidQuantity);
+      if (!await waitFor(() => orderQuantityInput.value === '5')) {
+        return 'El campo de cantidad del pedido aceptó letras, signos o decimales.';
       }
-      return false;
-    };
+    }
+    setInputValue(orderQuantityInput, '2147483648');
+    [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Crear pedido').click();
+    if (!await waitFor(() => document.querySelector('[role="dialog"] [role="alert"]')
+      ?.textContent.includes('cantidad entera mayor que cero'))) {
+      return 'No se rechazó una cantidad de pedido fuera del límite permitido.';
+    }
+    setInputValue(orderQuantityInput, '5');
+    [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Crear pedido').click();
+    if (!await waitFor(() => !document.querySelector('[role="dialog"]'))) {
+      return 'No se pudo guardar el pedido usado para validar la cantidad.';
+    }
+    const quantityOrderResponse = await request({
+      path: '/api/orders?search=' + encodeURIComponent('Comprador de cantidades ' + suffix) + '&page=0&size=10',
+      method: 'GET',
+    });
+    const quantityOrders = quantityOrderResponse.status === 200
+      ? JSON.parse(quantityOrderResponse.body).content : [];
+    if (quantityOrders.length !== 1) return 'No se encontró el pedido creado desde la interfaz.';
+    const quantityOrder = quantityOrders[0];
+    const quantityOrderDetailResponse = await request({
+      path: '/api/orders/' + quantityOrder.id,
+      method: 'GET',
+    });
+    const quantityOrderDetail = quantityOrderDetailResponse.status === 200
+      ? JSON.parse(quantityOrderDetailResponse.body) : undefined;
+    if (quantityOrderDetail?.items?.[0]?.quantity !== 5) {
+      return 'La cantidad 5 no se conservó correctamente en el pedido.';
+    }
+    location.hash = '#/orders/' + quantityOrder.id;
+    if (!await waitFor(() => document.querySelector('[role="dialog"]') === null
+      && [...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Cancelar pedido'))) {
+      return 'El detalle del pedido no mostró la opción de cancelación.';
+    }
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === 'Cancelar pedido').click();
+    if (!await waitFor(() => document.querySelector('#order-cancel-reason'))) {
+      return 'No se abrió el campo del motivo de cancelación.';
+    }
+    const cancelReason = document.querySelector('#order-cancel-reason');
+    cancelReason.focus();
+    setInputValue(cancelReason, 'Cliente desistió antes de confirmar');
+    if (!await waitFor(() => cancelReason.value === 'Cliente desistió antes de confirmar'
+      && document.activeElement === cancelReason)) {
+      return 'El campo del motivo perdió el foco o no conservó el texto escrito.';
+    }
+    [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Revisar cancelación').click();
+    if (!await waitFor(() => [...document.querySelectorAll('[role="dialog"] button')]
+      .some((button) => button.textContent.trim() === 'Confirmar cancelación'))) {
+      return 'No se solicitó confirmación antes de cancelar el pedido.';
+    }
+    [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Confirmar cancelación').click();
+    if (!await waitFor(() => document.body.textContent.includes('Pedido cancelado.'))) {
+      return 'No se confirmó la cancelación del pedido desde la interfaz.';
+    }
+    const cancelledOrderResponse = await request({ path: '/api/orders/' + quantityOrder.id, method: 'GET' });
+    const cancelledOrder = cancelledOrderResponse.status === 200
+      ? JSON.parse(cancelledOrderResponse.body) : undefined;
+    if (cancelledOrder?.status !== 'CANCELADO'
+        || cancelledOrder.shipment !== null
+        || !cancelledOrder.history.some((entry) => entry.reason === 'Cliente desistió antes de confirmar')) {
+      return 'La cancelación no conservó el estado, el pedido sin envío o el motivo.';
+    }
+    location.hash = '#/inventory';
+    if (!await waitFor(() => document.querySelector('[name="inventory-search"]'))) {
+      return 'No se pudo abrir la búsqueda del inventario.';
+    }
+    setInputValue(document.querySelector('[name="inventory-search"]'), variant.sku);
+    const inventoryRow = () => [...document.querySelectorAll('.inventory-table tbody tr')]
+      .find((row) => row.textContent.includes(variant.sku));
+    if (!await waitFor(() => inventoryRow())) return 'La variante nueva no apareció en Inventario.';
+    const entryButton = [...inventoryRow().querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === 'Registrar entrada');
+    if (!entryButton) return 'No se encontró la acción visible para registrar una entrada.';
+    entryButton.click();
+    if (!await waitFor(() => document.querySelector('[name="inventory-movement-quantity"]'))) {
+      return 'No se abrió el formulario de entrada.';
+    }
+    const quantityInput = document.querySelector('[name="inventory-movement-quantity"]');
+    const inventoryReasonInput = document.querySelector('[name="inventory-movement-reason"]');
+    setInputValue(inventoryReasonInput, 'Existencias iniciales de prueba');
+    const continueButton = () => [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Continuar');
+    for (const invalidQuantity of ['-1', '1.5', 'abc']) {
+      setInputValue(quantityInput, invalidQuantity);
+      if (!await waitFor(() => quantityInput.value === '')) {
+        return 'El campo de movimiento aceptó caracteres que no son dígitos.';
+      }
+    }
+    for (const invalidQuantity of ['0', '-1']) {
+      setInputValue(quantityInput, invalidQuantity);
+      continueButton().click();
+      if (!await waitFor(() => document.querySelector('.field-error')
+        ?.textContent.includes('mayor que cero'))) {
+        return 'Se aceptó una entrada con cantidad cero o negativa.';
+      }
+      if ([...document.querySelectorAll('[role="dialog"] button')]
+        .some((button) => button.textContent.trim() === 'Confirmar entrada')) {
+        return 'Una cantidad inválida llegó a la confirmación.';
+      }
+    }
+    setInputValue(quantityInput, '2147483648');
+    continueButton().click();
+    if (!await waitFor(() => document.querySelector('.field-error')
+      ?.textContent.includes('máximo admitido'))) {
+      return 'No se rechazó una entrada que supera el máximo de existencias.';
+    }
+    setInputValue(quantityInput, '3');
+    continueButton().click();
+    const confirmEntry = await waitFor(() => [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Confirmar entrada'));
+    if (!confirmEntry) return 'No se solicitó confirmación antes de registrar la entrada.';
+    [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Confirmar entrada').click();
+    if (!await waitFor(() => {
+      const row = inventoryRow();
+      return row && row.cells[2].textContent.trim() === '3' && row.cells[4].textContent.trim() === '3';
+    })) {
+      return 'La entrada no actualizó las existencias físicas y disponibles.';
+    }
+    if (!document.body.textContent.includes('Entrada de existencias registrada.')) {
+      return 'No se mostró el resultado de la entrada de existencias.';
+    }
+    const movementResponse = await request({
+      path: '/api/inventory/variants/' + variant.id + '/movements?page=0&size=10',
+      method: 'GET',
+    });
+    const movementPage = movementResponse.status === 200 ? JSON.parse(movementResponse.body) : undefined;
+    if (movementPage?.content?.[0]?.type !== 'RECEIPT'
+        || movementPage.content[0].balanceAfter !== 3) {
+      return 'La entrada no quedó registrada en el historial de movimientos.';
+    }
+    location.hash = '#/orders/' + order.id;
     if (!await waitFor(() => document.querySelector('#order-payments-title'))) {
       return 'El detalle del pedido no mostró el historial de pagos.';
     }
@@ -795,6 +1121,29 @@ async function runSmokeChecks() {
       ?.textContent.includes('Pago parcial'))) {
       return 'El resumen del pedido no se actualizó después del pago.';
     }
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === 'Cancelar pedido').click();
+    if (!await waitFor(() => document.querySelector('#order-cancel-reason'))) {
+      return 'No se abrió la cancelación para comprobar el rechazo con pagos recibidos.';
+    }
+    setInputValue(document.querySelector('#order-cancel-reason'), 'Prueba de pago recibido');
+    [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Revisar cancelación').click();
+    if (!await waitFor(() => [...document.querySelectorAll('[role="dialog"] button')]
+      .some((button) => button.textContent.trim() === 'Confirmar cancelación'))) {
+      return 'No se solicitó confirmación para el pedido con pagos recibidos.';
+    }
+    [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent.trim() === 'Confirmar cancelación').click();
+    if (!await waitFor(() => document.querySelector('[role="dialog"] [role="alert"]')
+      ?.textContent.includes('No se puede cancelar un pedido con pagos recibidos.'))) {
+      return 'El rechazo de cancelación por pagos recibidos no se explicó en la interfaz.';
+    }
+    const paidOrderResponse = await request({ path: '/api/orders/' + order.id, method: 'GET' });
+    if (paidOrderResponse.status !== 200 || JSON.parse(paidOrderResponse.body).status !== 'RECIBIDO') {
+      return 'Un pedido con pagos recibidos cambió de estado al intentar cancelarlo.';
+    }
+    document.querySelector('[role="dialog"] [aria-label="Cerrar diálogo"]').click();
     const listResponse = await request({
       path: '/api/orders/' + order.id + '/payments?page=0&size=20',
       method: 'GET',
@@ -806,6 +1155,20 @@ async function runSmokeChecks() {
     if (detailResponse.status !== 200 || JSON.parse(detailResponse.body).status !== 'RECEIVED') {
       return 'No se pudo consultar el detalle del pago.';
     }
+    const orderPdf = await window.ranik.exportDocumentPdf('order', order.id);
+    const paymentPdf = await window.ranik.exportDocumentPdf('payment', paymentId);
+    if (!orderPdf.saved || !paymentPdf.saved) {
+      return 'No se pudieron generar y guardar los comprobantes PDF de pedido y pago.';
+    }
+    const confirmedResponse = await request({
+      path: '/api/orders/' + order.id + '/confirm',
+      method: 'POST',
+    });
+    if (confirmedResponse.status !== 200) return 'No se pudo confirmar el pedido para generar el resumen de entrega.';
+    const shipmentId = JSON.parse(confirmedResponse.body).shipment?.id;
+    if (!shipmentId) return 'La confirmación no devolvió el envío para el resumen de entrega.';
+    const deliveryPdf = await window.ranik.exportDocumentPdf('delivery', shipmentId);
+    if (!deliveryPdf.saved) return 'No se pudo generar y guardar el resumen de entrega PDF.';
     const voidButton = [...document.querySelectorAll('button')]
       .find((button) => button.textContent.trim() === 'Anular registro erróneo');
     if (!voidButton) return 'No se mostró la acción para corregir un registro erróneo.';
@@ -840,6 +1203,10 @@ async function runSmokeChecks() {
   if (paymentUiProbe !== true) {
     throw new Error(`El smoke test del flujo de pagos falló: ${paymentUiProbe}`);
   }
+  printSmokeResult('SMOKE_ORDER_QUANTITIES', 'ok');
+  printSmokeResult('SMOKE_ORDER_CANCELLATION', 'ok');
+  printSmokeResult('SMOKE_INVENTORY_ENTRY', 'ok');
+  printSmokeResult('SMOKE_DOCUMENTS_PDF', 'ok');
   const customerProbe = await mainWindow.webContents.executeJavaScript(`(async () => {
     const request = window.ranik.api.request;
     const created = await request({
@@ -927,6 +1294,15 @@ async function runSmokeChecks() {
     }
   })()`, true);
   if (!invalidCsvRequestRejected) throw new Error('El puente CSV aceptó un nombre de archivo no permitido.');
+  const invalidDocumentRequestRejected = await mainWindow.webContents.executeJavaScript(`(async () => {
+    try {
+      await window.ranik.exportDocumentPdf('toString', '00000000-0000-0000-0000-000000000000');
+      return false;
+    } catch {
+      return true;
+    }
+  })()`, true);
+  if (!invalidDocumentRequestRejected) throw new Error('El puente PDF aceptó un tipo de documento no permitido.');
   printSmokeResult('SMOKE_CUSTOMERS_API', 'ok');
   printSmokeResult('SMOKE_INVENTORY_API', 'ok');
   printSmokeResult('SMOKE_ORDERS_API', 'ok');
@@ -935,7 +1311,8 @@ async function runSmokeChecks() {
   printSmokeResult('SMOKE_API_ALLOWLIST', 'ok');
   const isolatedBridge = await mainWindow.webContents.executeJavaScript(
     "typeof require === 'undefined' && typeof process === 'undefined' && " +
-      "Object.keys(window.ranik).sort().join(',') === 'api,exportReportCsv,ping'",
+      "Object.keys(window.ranik).sort().join(',') === " +
+      "'api,exportDocumentPdf,exportReportCsv,getStoreLogo,ping,selectStoreLogo'",
     true,
   );
   if (!isolatedBridge) throw new Error('El renderer expone capacidades que deberían permanecer en Electron Main.');

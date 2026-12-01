@@ -72,6 +72,7 @@ public class PaymentService {
                     normalized.method(),
                     normalized.methodLabel(),
                     normalized.amountReceivedCop(),
+                    Math.subtractExact(balance.balanceDueCop(), normalized.amountReceivedCop()),
                     Instant.now(),
                     normalized.reference(),
                     normalized.notes());

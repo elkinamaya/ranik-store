@@ -77,7 +77,7 @@ class InventoryApiIntegrationTest {
     void inventoryEndpointsValidateSessionPersistMovementsAndKeepBalanceAtomic() throws Exception {
         assertThat(context.getBean(Flyway.class).info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
 
         assertUnauthorized(request("GET", "/api/inventory", null, null));
         assertUnauthorized(request("POST", movementPath(), movement("RECEIPT", 10), null));
@@ -86,6 +86,9 @@ class InventoryApiIntegrationTest {
         assertThat(inventoryPage.get("totalElements").asLong()).isEqualTo(1);
         assertThat(inventoryPage.get("content").get(0).get("variantId").asText()).isEqualTo(variantId);
         assertThat(inventoryPage.get("content").get(0).get("quantityOnHand").asInt()).isZero();
+        assertThat(inventoryPage.get("content").get(0).get("quantityReserved").asLong()).isZero();
+        assertThat(inventoryPage.get("content").get(0).get("quantityAvailable").asLong()).isZero();
+        assertThat(inventoryPage.get("content").get(0).get("variantActive").asBoolean()).isTrue();
         JsonNode skuSearch = json.readTree(request("GET", "/api/inventory?search=API-", null, TOKEN).body());
         assertThat(skuSearch.get("totalElements").asLong()).isEqualTo(1);
         JsonNode productSearch = json.readTree(request("GET", "/api/inventory?search=Caf%C3%A9+API", null, TOKEN).body());
@@ -94,6 +97,8 @@ class InventoryApiIntegrationTest {
         JsonNode inventory = json.readTree(
                 request("GET", "/api/inventory/variants/" + variantId, null, TOKEN).body());
         assertThat(inventory.get("quantityOnHand").asInt()).isZero();
+        assertThat(inventory.get("quantityReserved").asLong()).isZero();
+        assertThat(inventory.get("quantityAvailable").asLong()).isZero();
         assertThat(request("GET", movementPath(), null, TOKEN).statusCode()).isEqualTo(200);
         assertThat(json.readTree(request("GET", movementPath(), null, TOKEN).body()).get("content")).isEmpty();
 
@@ -101,6 +106,11 @@ class InventoryApiIntegrationTest {
         assertMovement("ADJUSTMENT_IN", 2, 12);
         assertMovement("ADJUSTMENT_OUT", 3, 9);
         assertMovement("DAMAGE_OUT", 1, 8);
+        JsonNode stockedInventory = json.readTree(
+                request("GET", "/api/inventory/variants/" + variantId, null, TOKEN).body());
+        assertThat(stockedInventory.get("quantityOnHand").asInt()).isEqualTo(8);
+        assertThat(stockedInventory.get("quantityReserved").asLong()).isZero();
+        assertThat(stockedInventory.get("quantityAvailable").asLong()).isEqualTo(8);
 
         HttpResponse<String> invalidQuantity = request("POST", movementPath(), movement("RECEIPT", 0), TOKEN);
         assertThat(invalidQuantity.statusCode()).isEqualTo(400);

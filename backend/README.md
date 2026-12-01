@@ -1,39 +1,34 @@
-# Backend de validación técnica
+# Backend
 
-Este módulo valida Spring Boot 4.2.0, Java 21, Hibernate, SQLite, Flyway y la integración local de escritorio. No implementa funcionalidades comerciales.
+API local de negocio de Ranik Store, implementada con Spring Boot 4.2.0 y Java 21. Usa SQLite con Hibernate y Flyway. Electron Main inicia este proceso y entrega por el canal privado de stdin el token técnico de sesión; el backend reserva stdout para anunciar el puerto local.
 
-## Requisitos
+## Requisitos de desarrollo
 
-- JDK 21.
-- Maven Wrapper de la raíz del repositorio.
+- Windows y JDK 21 disponible por `JAVA_HOME` o `PATH`.
+- Maven Wrapper en la raíz (`mvnw.cmd`); Maven no necesita instalación aparte.
+- Node.js/npm y dependencias del frontend cuando se vaya a empaquetar el JAR con sus archivos estáticos.
 
-## Pruebas de persistencia
+## Pruebas del backend
 
-Desde la raíz, en PowerShell:
-
-```powershell
-.\mvnw.cmd "-Duser.home=$env:USERPROFILE" -f backend\pom.xml test
-```
-
-La prueba usa una base temporal, aplica una migración real, persiste y consulta entidades de ejemplo, comprueba claves foráneas y restricciones, provoca un rollback y reinicia Spring contra el mismo archivo para verificar que Flyway no repite la migración.
-
-## Empaquetar el backend para escritorio
-
-Primero compila React desde la raíz:
+Desde la raíz:
 
 ```powershell
-npm.cmd run frontend:build
-.\mvnw.cmd "-Duser.home=$env:USERPROFILE" -f backend\pom.xml -DskipTests package
+.\mvnw.cmd -f backend\pom.xml clean test
 ```
 
-Maven copia `frontend/dist` a `static/` dentro del JAR. Spring Boot sirve esos recursos en modo producción y ofrece los endpoints de health check y prueba REST usados por Electron.
+Ejecuta la suite completa, incluidas pruebas de API, dominio, persistencia, migraciones y módulos comerciales.
 
-El JAR espera un handshake de Electron por stdin, informa el puerto dinámico mediante stdout reservado para control y escribe los logs en stderr. No debe iniciarse manualmente con doble clic.
+## Empaquetar el backend para Electron
 
-## Versiones principales
+Desde la raíz, compila antes el frontend para incluirlo en los recursos estáticos del JAR:
 
-- Java 21.
-- Spring Boot 4.2.0.
-- Hibernate ORM y Community Dialects 7.4.15.Final, gestionados por Spring Boot.
-- SQLite JDBC Xerial 3.54.1.0.
-- Flyway 12.11.0, gestionado por Spring Boot.
+```powershell
+npm run frontend:build
+npm run backend:package
+```
+
+El segundo comando usa el script real del repositorio, `mvnw.cmd -f backend\pom.xml -DskipTests package`. Maven copia `frontend/dist` a `static/`; Spring Boot sirve esos recursos en la ejecución de producción local. Para pruebas no omitas `clean test`.
+
+El JAR forma parte del flujo gestionado por Electron y espera el handshake por stdin; no está diseñado para iniciarse con doble clic. SQLite se crea en `userData` de Electron, no dentro de `backend/`.
+
+Las decisiones funcionales y de arquitectura están en [`../docs/`](../docs/); el detalle de ejecución de Electron está en [`../desktop/README.md`](../desktop/README.md).

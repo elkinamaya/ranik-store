@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState, type ErrorInfo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/ApiError';
 import { Badge } from '../../components/ui/Badge';
@@ -37,6 +37,12 @@ type ReportResponse =
   | ReceivablesReportResponse
   | InventoryReportResponse;
 
+type ReportData =
+  | { kind: 'sales'; response: SalesReportResponse }
+  | { kind: 'receipts'; response: ReceiptsReportResponse }
+  | { kind: 'receivables'; response: ReceivablesReportResponse }
+  | { kind: 'inventory'; response: InventoryReportResponse };
+
 const reportOptions = [
   { value: 'sales', label: 'Ventas' },
   { value: 'receipts', label: 'Recaudo' },
@@ -66,6 +72,43 @@ function reportPage(data: ReportResponse | undefined, kind: ReportKind): Pick<Pa
 }
 
 export function ReportsPage() {
+  return <ReportsErrorBoundary />;
+}
+
+class ReportsErrorBoundary extends Component<{}, { hasError: boolean; retryKey: number }> {
+  state = { hasError: false, retryKey: 0 };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('No fue posible mostrar el reporte.', error, info.componentStack);
+  }
+
+  retry = () => this.setState(({ retryKey }) => ({
+    hasError: false,
+    retryKey: retryKey + 1,
+  }));
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="reports-page">
+          <ErrorState
+            title="No se pudo mostrar el reporte"
+            description="Ocurrió un problema al presentar los datos. La información no fue modificada."
+          >
+            <Button type="button" variant="secondary" onClick={this.retry}>Volver a cargar</Button>
+          </ErrorState>
+        </div>
+      );
+    }
+    return <ReportsContent key={this.state.retryKey} />;
+  }
+}
+
+function ReportsContent() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [kind, setKind] = useState<ReportKind>(() => {
     const requested = searchParams.get('type');
@@ -73,11 +116,12 @@ export function ReportsPage() {
   });
   const [period, setPeriod] = useState<ReportPeriod>(() => resolveReportPeriod('today'));
   const [page, setPage] = useState(0);
-  const [data, setData] = useState<ReportResponse>();
+  const [data, setData] = useState<ReportData>();
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string>();
   const [toast, setToast] = useState<string>();
+  const [reloadKey, setReloadKey] = useState(0);
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -99,16 +143,20 @@ export function ReportsPage() {
     setLoading(true);
     setError(undefined);
     setData(undefined);
-    const load = kind === 'sales'
+    const load: Promise<ReportData> = kind === 'sales'
       ? reportService.sales(period.from, period.to, page, PAGE_SIZE)
+        .then((response) => ({ kind, response }))
       : kind === 'receipts'
         ? reportService.receipts(period.from, period.to, page, PAGE_SIZE)
+          .then((response) => ({ kind, response }))
         : kind === 'receivables'
           ? reportService.receivables(period.from, period.to, page, PAGE_SIZE)
-          : reportService.inventory(page, PAGE_SIZE);
+            .then((response) => ({ kind, response }))
+          : reportService.inventory(page, PAGE_SIZE)
+            .then((response) => ({ kind, response }));
     void load
-      .then((response) => {
-        if (request === requestId.current) setData(response);
+      .then((report) => {
+        if (request === requestId.current) setData(report);
       })
       .catch((cause: unknown) => {
         if (request === requestId.current) setError(readableError(cause));
@@ -117,7 +165,7 @@ export function ReportsPage() {
         if (request === requestId.current) setLoading(false);
       });
     return () => { requestId.current += 1; };
-  }, [kind, page, period]);
+  }, [kind, page, period, reloadKey]);
 
   function changeKind(value: string) {
     if (!isReportKind(value)) return;
@@ -165,7 +213,8 @@ export function ReportsPage() {
     }
   }
 
-  const currentPage = reportPage(data, kind);
+  const currentData = data?.kind === kind ? data.response : undefined;
+  const currentPage = reportPage(currentData, kind);
   const hasDateError = kind !== 'inventory' && !isValidReportPeriod(period);
 
   return (
@@ -189,14 +238,20 @@ export function ReportsPage() {
       )}
       {hasDateError && <ErrorState title="Rango de fechas no válido"
         description="La fecha inicial no puede ser posterior a la fecha final." />}
-      {error && <ErrorState title={error} />}
+      {error && (
+        <ErrorState title={error}>
+          <Button type="button" variant="secondary" onClick={() => setReloadKey((key) => key + 1)}>
+            Reintentar
+          </Button>
+        </ErrorState>
+      )}
       {loading && <LoadingState title="Cargando reporte" description="Consultando los datos filtrados en el servicio local." />}
-      {!loading && !error && data && <Summary data={data} kind={kind} />}
+      {!loading && !error && currentData && <Summary data={currentData} kind={kind} />}
       <Card className="report-card report-table-card">
-        {!loading && !error && data && currentPage?.totalElements === 0 ? (
+        {!loading && !error && currentData && currentPage?.totalElements === 0 ? (
           <EmptyState title="No hay datos para mostrar" description="Prueba con otro periodo o filtro." className="products-feedback" />
-        ) : !loading && !error && data ? (
-          <div className="table-scroll">{renderTable(data, kind)}</div>
+        ) : !loading && !error && currentData ? (
+          <div className="table-scroll">{renderTable(currentData, kind)}</div>
         ) : !loading && error ? (
           <EmptyState title="El reporte no está disponible" description="Corrige el rango o inténtalo nuevamente." className="products-feedback" />
         ) : null}

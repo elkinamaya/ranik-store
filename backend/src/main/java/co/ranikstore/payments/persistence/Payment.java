@@ -41,6 +41,9 @@ public class Payment {
     @Column(name = "amount_received_cop", nullable = false, columnDefinition = "INTEGER")
     private Long amountReceivedCop;
 
+    @Column(name = "balance_after_cop", columnDefinition = "INTEGER")
+    private Long balanceAfterCop;
+
     @Convert(converter = InstantEpochMillisConverter.class)
     @Column(name = "received_at", nullable = false, columnDefinition = "INTEGER")
     private Instant receivedAt;
@@ -78,6 +81,7 @@ public class Payment {
             PaymentMethod method,
             String methodLabel,
             Long amountReceivedCop,
+            Long balanceAfterCop,
             Instant receivedAt,
             String reference,
             String notes) {
@@ -85,6 +89,7 @@ public class Payment {
         this.method = method;
         this.methodLabel = methodLabel;
         this.amountReceivedCop = amountReceivedCop;
+        this.balanceAfterCop = balanceAfterCop;
         this.receivedAt = receivedAt;
         this.reference = reference;
         this.notes = notes;
@@ -103,6 +108,7 @@ public class Payment {
     public PaymentMethod getMethod() { return method; }
     public String getMethodLabel() { return methodLabel; }
     public Long getAmountReceivedCop() { return amountReceivedCop; }
+    public Long getBalanceAfterCop() { return balanceAfterCop; }
     public Instant getReceivedAt() { return receivedAt; }
     public String getReference() { return reference; }
     public PaymentStatus getStatus() { return status; }

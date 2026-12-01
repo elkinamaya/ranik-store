@@ -75,7 +75,8 @@ const dateFormat = new Intl.DateTimeFormat('es-CO', {
 });
 
 function readableError(error: unknown): string {
-  return error instanceof ApiError ? error.message : 'No fue posible consultar el pedido.';
+  if (error instanceof ApiError) return error.message;
+  return error instanceof Error ? error.message : 'No fue posible consultar el pedido.';
 }
 
 function formatDate(value: string | null | undefined): string {
@@ -149,6 +150,19 @@ export function OrderDetailPage() {
     }
   }
 
+  async function saveDocument(type: 'order' | 'payment' | 'delivery', id: string, message: string) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await window.ranik.exportDocumentPdf(type, id);
+      if (result.saved) setToast(message);
+    } catch (cause) {
+      setError(readableError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function submitDialog(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!dialog) return;
@@ -192,11 +206,19 @@ export function OrderDetailPage() {
       );
       return;
     }
-    if (!order?.shipment) return;
+    if (!order) return;
     if (dialog === 'cancel') {
       if (!reason.trim()) return setError('Escribe el motivo de cancelación.');
+      if (!confirmingAction) {
+        setError(undefined);
+        setConfirmingAction(true);
+        return;
+      }
       void perform(() => orderService.cancel(order.id, reason.trim()), 'Pedido cancelado.');
-    } else if (dialog === 'dispatch') {
+      return;
+    }
+    if (!order.shipment) return;
+    if (dialog === 'dispatch') {
       void perform(
         () => orderService.dispatch(order.shipment!.id, carrierName.trim(), trackingNumber.trim()),
         'Pedido despachado.',
@@ -239,6 +261,14 @@ export function OrderDetailPage() {
             </div>
             <div className="order-heading-actions">
               <Badge tone={statusTone[order.status]}>{statusLabels[order.status]}</Badge>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void saveDocument('order', order.id, 'El comprobante del pedido se guardó correctamente.')}
+              >
+                Guardar comprobante
+              </Button>
               {order.status === 'RECIBIDO' && (
                 <Button disabled={busy} onClick={() => void perform(
                   () => orderService.confirm(order.id), 'Pedido confirmado y existencias reservadas.',
@@ -274,7 +304,12 @@ export function OrderDetailPage() {
                   () => orderService.resumeAfterIncident(order.shipment!.id), 'Envío reanudado.',
                 )}>Reanudar envío</Button>
               )}
-              {canCancel && <Button variant="danger" disabled={busy} onClick={() => setDialog('cancel')}>Cancelar pedido</Button>}
+              {canCancel && <Button variant="danger" disabled={busy} onClick={() => {
+                setReason('');
+                setConfirmingAction(false);
+                setError(undefined);
+                setDialog('cancel');
+              }}>Cancelar pedido</Button>}
             </div>
           </header>
 
@@ -337,7 +372,7 @@ export function OrderDetailPage() {
                 <div className="table-scroll">
                   <table className="data-table orders-table payment-history-table">
                     <thead><tr>
-                      <th>Fecha</th><th>Método</th><th>Valor recibido</th><th>Estado</th><th>Referencia / motivo</th><th>Acción</th>
+                      <th>Fecha</th><th>Método</th><th>Valor recibido</th><th>Estado</th><th>Referencia / motivo</th><th>Comprobante / acción</th>
                     </tr></thead>
                     <tbody>{order.payments.map((payment: PaymentRecord) => (
                       <tr key={payment.id}>
@@ -352,15 +387,31 @@ export function OrderDetailPage() {
                           {payment.voidReason && <small>Motivo: {payment.voidReason}</small>}
                           {payment.notes && <small>{payment.notes}</small>}
                         </td>
-                        <td>{payment.status === 'RECEIVED' && (
-                          <Button type="button" variant="quiet" disabled={busy} onClick={() => {
-                            setPaymentRecordId(payment.id);
-                            setReason('');
-                            setConfirmingAction(false);
-                            setError(undefined);
-                            setDialog('void-payment');
-                          }}>Anular registro erróneo</Button>
-                        )}</td>
+                        <td>
+                          {payment.status === 'RECEIVED' && (
+                            <>
+                              <Button
+                                type="button"
+                                variant="quiet"
+                                disabled={busy}
+                                onClick={() => void saveDocument(
+                                  'payment',
+                                  payment.id,
+                                  'El comprobante del pago se guardó correctamente.',
+                                )}
+                              >
+                                Guardar comprobante
+                              </Button>
+                              <Button type="button" variant="quiet" disabled={busy} onClick={() => {
+                                setPaymentRecordId(payment.id);
+                                setReason('');
+                                setConfirmingAction(false);
+                                setError(undefined);
+                                setDialog('void-payment');
+                              }}>Anular registro erróneo</Button>
+                            </>
+                          )}
+                        </td>
                       </tr>
                     ))}</tbody>
                   </table>
@@ -398,10 +449,24 @@ export function OrderDetailPage() {
             <Card className="product-detail-card">
               <div className="order-shipment-heading">
                 <div><p className="section-kicker">ENTREGA</p><h3>Despacho / recogida</h3></div>
-                <Badge tone={order.shipment.status === 'DELIVERED' || order.shipment.status === 'PICKED_UP'
-                  ? 'success' : order.shipment.status === 'INCIDENT' ? 'error' : 'warm'}>
-                  {shipmentLabels[order.shipment.status]}
-                </Badge>
+                <div className="order-heading-actions">
+                  <Badge tone={order.shipment.status === 'DELIVERED' || order.shipment.status === 'PICKED_UP'
+                    ? 'success' : order.shipment.status === 'INCIDENT' ? 'error' : 'warm'}>
+                    {shipmentLabels[order.shipment.status]}
+                  </Badge>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void saveDocument(
+                      'delivery',
+                      order.shipment!.id,
+                      'El resumen de entrega se guardó correctamente.',
+                    )}
+                  >
+                    Guardar resumen PDF
+                  </Button>
+                </div>
               </div>
               <dl className="product-details-grid order-details-grid">
                 <div><dt>Transportadora</dt><dd>{order.shipment.carrierName || '—'}</dd></div>
@@ -444,7 +509,9 @@ export function OrderDetailPage() {
                   : dialog === 'payment' ? confirmingAction ? 'Confirmar pago recibido' : 'Registrar pago'
                     : confirmingAction ? 'Confirmar anulación' : 'Anular registro de pago'}
           description={dialog === 'cancel'
-            ? 'Se liberarán las reservas activas; esta acción no se puede deshacer.'
+            ? confirmingAction
+              ? 'Verifica el motivo. Si no hay pagos recibidos, las reservas activas se liberarán y el envío pendiente se cancelará.'
+              : 'Indica por qué se cancela el pedido. La operación requerirá una confirmación antes de ejecutarse.'
             : dialog === 'dispatch'
               ? 'Al confirmar, las reservas se consumirán y el inventario se descontará.'
               : dialog === 'payment'
@@ -462,11 +529,17 @@ export function OrderDetailPage() {
           size="regular"
         >
           <form className="order-action-form" onSubmit={submitDialog}>
-            {dialog === 'cancel' && (
+            {dialog === 'cancel' && !confirmingAction && (
               <div className="field">
                 <label className="field-label" htmlFor="order-cancel-reason">Motivo de cancelación</label>
                 <textarea id="order-cancel-reason" className="textarea" maxLength={1000} rows={3}
                   required value={reason} onChange={(event) => setReason(event.target.value)} />
+              </div>
+            )}
+            {dialog === 'cancel' && confirmingAction && (
+              <div className="payment-confirmation-details">
+                <p>La cancelación no se puede deshacer.</p>
+                <p><strong>Motivo:</strong> {reason.trim()}</p>
               </div>
             )}
             {dialog === 'dispatch' && <>
@@ -543,9 +616,11 @@ export function OrderDetailPage() {
                 else setDialog(null);
                 setError(undefined);
               }}>{confirmingAction ? 'Volver' : 'Cancelar'}</Button>
-              <Button type="submit" variant={dialog === 'cancel' || dialog === 'void-payment' ? 'danger' : 'primary'}
+              <Button type="submit"
+                variant={dialog === 'cancel' && !confirmingAction || dialog === 'void-payment' ? 'danger' : 'primary'}
                 disabled={busy}>
-                {busy ? 'Guardando…' : dialog === 'cancel' ? 'Confirmar cancelación'
+                {busy ? 'Guardando…' : dialog === 'cancel'
+                  ? confirmingAction ? 'Confirmar cancelación' : 'Revisar cancelación'
                   : dialog === 'dispatch' ? 'Confirmar despacho'
                     : dialog === 'pickup' ? 'Registrar recogida'
                       : dialog === 'incident' ? 'Guardar novedad'

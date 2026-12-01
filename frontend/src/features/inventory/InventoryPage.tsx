@@ -6,8 +6,15 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/Feedback';
 import { Input } from '../../components/ui/Input';
+import { Toast } from '../../components/ui/Toast';
 import { inventoryService } from './inventoryService';
-import type { InventoryItem, InventoryListQuery, InventoryPage as InventoryPageData } from './inventoryTypes';
+import { InventoryMovementFormDialog } from './InventoryMovementFormDialog';
+import type {
+  InventoryItem,
+  InventoryListQuery,
+  InventoryMovementInput,
+  InventoryPage as InventoryPageData,
+} from './inventoryTypes';
 
 const PAGE_SIZES = [10, 20, 50, 100];
 const sortOptions: { value: InventoryListQuery['sort']; label: string }[] = [
@@ -22,8 +29,8 @@ function errorMessage(error: unknown) {
 }
 
 function stockStatus(item: InventoryItem): { label: string; tone: 'error' | 'warning' | 'success' } {
-  if (item.quantityOnHand === 0) return { label: 'Agotado', tone: 'error' };
-  if (item.quantityOnHand <= item.minimumStock) return { label: 'Stock bajo', tone: 'warning' };
+  if (item.quantityAvailable === 0) return { label: 'Agotado', tone: 'error' };
+  if (item.quantityAvailable <= item.minimumStock) return { label: 'Stock bajo', tone: 'warning' };
   return { label: 'Suficiente', tone: 'success' };
 }
 
@@ -37,6 +44,8 @@ export function InventoryPage() {
   const [size, setSize] = useState(20);
   const [sort, setSort] = useState<InventoryListQuery['sort']>('sku');
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
+  const [movementVariant, setMovementVariant] = useState<InventoryItem>();
+  const [toast, setToast] = useState<string>();
   const requestSequence = useRef(0);
 
   useEffect(() => {
@@ -73,6 +82,15 @@ export function InventoryPage() {
     void loadInventory();
     return () => { requestSequence.current += 1; };
   }, [loadInventory]);
+
+  async function saveMovement(movement: InventoryMovementInput) {
+    if (!movementVariant) return;
+    await inventoryService.recordMovement(movementVariant.variantId, movement);
+    setToast(movement.type === 'RECEIPT'
+      ? 'Entrada de existencias registrada.'
+      : 'Movimiento de inventario registrado.');
+    void loadInventory();
+  }
 
   const rows = inventoryPage?.content ?? [];
   const totalPages = inventoryPage?.totalPages ?? 0;
@@ -119,6 +137,11 @@ export function InventoryPage() {
         </label>
       </section>
 
+      <p className="inventory-help">
+        Activa o inactiva indica si la variante está habilitada en el catálogo. Agotado, bajo o suficiente describe
+        las unidades disponibles. El stock mínimo es un umbral de reposición, no la cantidad inicial.
+      </p>
+
       <div className="products-view-options">
         <p className="products-count" aria-live="polite">
           {loading ? 'Cargando inventario…' : error ? 'Inventario no disponible' : `Mostrando ${rows.length} de ${totalElements} variantes`}
@@ -139,7 +162,9 @@ export function InventoryPage() {
         ) : totalElements === 0 ? (
           <EmptyState
             title={debouncedSearch ? 'No encontramos coincidencias' : 'Aún no hay variantes'}
-            description={debouncedSearch ? 'Prueba con otro nombre de producto o SKU.' : 'Las existencias aparecerán al crear variantes del catálogo.'}
+            description={debouncedSearch
+              ? 'Prueba con otro nombre de producto o SKU.'
+              : 'Crea una variante en el catálogo y luego registra una entrada de existencias aquí.'}
             className="products-feedback"
           />
         ) : rows.length === 0 ? (
@@ -151,10 +176,13 @@ export function InventoryPage() {
                 <tr>
                   <th scope="col">Producto</th>
                   <th scope="col">SKU</th>
-                  <th scope="col">Existencias</th>
+                  <th scope="col">Físicas</th>
+                  <th scope="col">Reservadas</th>
+                  <th scope="col">Disponibles</th>
                   <th scope="col">Stock mínimo</th>
-                  <th scope="col">Estado</th>
-                  <th scope="col" className="actions-heading">Detalle</th>
+                  <th scope="col">Estado de variante</th>
+                  <th scope="col">Estado de existencias</th>
+                  <th scope="col" className="actions-heading">Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -165,15 +193,23 @@ export function InventoryPage() {
                       <td className="category-name-cell">{item.productName}</td>
                       <td>{item.sku}</td>
                       <td className="inventory-quantity">{numberFormat.format(item.quantityOnHand)}</td>
+                      <td>{numberFormat.format(item.quantityReserved)}</td>
+                      <td className="inventory-quantity">{numberFormat.format(item.quantityAvailable)}</td>
                       <td>{numberFormat.format(item.minimumStock)}</td>
+                      <td><Badge tone={item.variantActive ? 'success' : 'neutral'}>
+                        {item.variantActive ? 'Activa' : 'Inactiva'}
+                      </Badge></td>
                       <td><Badge tone={status.tone}>{status.label}</Badge></td>
                       <td>
                         <div className="row-actions">
+                          <Button type="button" variant="secondary" onClick={() => setMovementVariant(item)}>
+                            Registrar entrada
+                          </Button>
                           <Link
                             className="button button-quiet"
                             to={`/inventory/variants/${encodeURIComponent(item.variantId)}`}
                           >
-                            Ver movimientos
+                            Historial
                           </Link>
                         </div>
                       </td>
@@ -205,6 +241,15 @@ export function InventoryPage() {
           </Button>
         </div>
       </footer>
+      {movementVariant && (
+        <InventoryMovementFormDialog
+          sku={movementVariant.sku}
+          quantityOnHand={movementVariant.quantityOnHand}
+          onClose={() => setMovementVariant(undefined)}
+          onSave={saveMovement}
+        />
+      )}
+      {toast && <Toast message={toast} onDismiss={() => setToast(undefined)} />}
     </div>
   );
 }

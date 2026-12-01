@@ -18,7 +18,7 @@ interface OrderFormDialogProps {
 type BuyerMode = 'REGISTERED' | 'OCCASIONAL';
 interface OrderLineDraft {
   variant: VariantOption;
-  quantity: number;
+  quantity: string;
 }
 
 const currency = new Intl.NumberFormat('es-CO', {
@@ -86,28 +86,32 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
   }, [variantSearch]);
 
   const subtotal = useMemo(
-    () => lines.reduce((total, line) => total + line.variant.priceCop * line.quantity, 0),
+    () => lines.reduce((total, line) => total + line.variant.priceCop * (Number(line.quantity) || 0), 0),
     [lines],
   );
   const customerPageHasSelection = customers.some((customer) => customer.id === customerId);
 
   function addVariant(variant: VariantOption) {
-    setLines((current) => {
-      const existing = current.find((line) => line.variant.variantId === variant.variantId);
-      if (existing) {
-        return current.map((line) => line === existing
-          ? { ...line, quantity: line.quantity + 1 }
-          : line);
+    const existing = lines.find((line) => line.variant.variantId === variant.variantId);
+    if (existing) {
+      const quantity = (Number(existing.quantity) || 0) + 1;
+      if (quantity > 2_147_483_647) {
+        setError('La cantidad supera el máximo permitido por producto.');
+        return;
       }
-      return [...current, { variant, quantity: 1 }];
-    });
+      setLines((current) => current.map((line) => line === existing
+        ? { ...line, quantity: String(quantity) }
+        : line));
+    } else {
+      setLines((current) => [...current, { variant, quantity: '' }]);
+    }
+    setError(undefined);
   }
 
   function updateQuantity(variantId: string, value: string) {
-    const quantity = Number(value);
-    if (!Number.isSafeInteger(quantity) || quantity <= 0) return;
+    if (!/^\d*$/.test(value)) return;
     setLines((current) => current.map((line) =>
-      line.variant.variantId === variantId ? { ...line, quantity } : line));
+      line.variant.variantId === variantId ? { ...line, quantity: value } : line));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -124,6 +128,16 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
     if (lines.length === 0) {
       setError('Agrega al menos una variante al pedido.');
       return;
+    }
+    for (const line of lines) {
+      const quantity = Number(line.quantity);
+      if (!/^[0-9]+$/.test(line.quantity)
+          || !Number.isSafeInteger(quantity)
+          || quantity <= 0
+          || quantity > 2_147_483_647) {
+        setError(`Ingresa una cantidad entera mayor que cero para ${line.variant.sku}.`);
+        return;
+      }
     }
     const shipping = deliveryMode === 'PICKUP' ? 0 : Number(shippingCop);
     if (!Number.isSafeInteger(shipping) || shipping < 0) {
@@ -148,7 +162,7 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
         notes: notes.trim() || null,
         items: lines.map((line) => ({
           variantId: line.variant.variantId,
-          quantity: line.quantity,
+          quantity: Number(line.quantity),
         })),
       });
     } catch (cause) {
@@ -277,9 +291,10 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
                     <tr key={line.variant.variantId}>
                       <td><strong>{line.variant.productName}</strong><small>{line.variant.sku}</small></td>
                       <td><input aria-label={`Cantidad ${line.variant.sku}`} className="input order-quantity"
-                        type="number" min={1} step={1} value={line.quantity}
+                        type="text" inputMode="numeric" pattern="[0-9]*" maxLength={10}
+                        value={line.quantity} onFocus={(event) => event.currentTarget.select()}
                         onChange={(event) => updateQuantity(line.variant.variantId, event.target.value)} /></td>
-                      <td>{currency.format(line.variant.priceCop * line.quantity)}</td>
+                      <td>{currency.format(line.variant.priceCop * (Number(line.quantity) || 0))}</td>
                       <td><Button type="button" variant="quiet" aria-label={`Quitar ${line.variant.sku}`}
                         onClick={() => setLines((current) => current.filter((entry) => entry !== line))}>Quitar</Button></td>
                     </tr>
