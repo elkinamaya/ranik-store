@@ -1,8 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
-import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream, existsSync, mkdirSync } from 'node:fs';
+import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,6 +40,7 @@ const documentRoutes = Object.freeze({
   delivery: { path: (id) => `/api/documents/shipments/${id}.pdf`, prefix: 'entrega' },
 });
 const maxPdfBytes = 20 * 1024 * 1024;
+const maxBackupBytes = 2 * 1024 * 1024 * 1024;
 
 let backendProcess;
 let backendPort;
@@ -47,9 +50,11 @@ let mainWindow;
 let rendererOrigin;
 let startupComplete = false;
 let stopping = false;
+let restartingBackend = false;
 let allowQuit = false;
 let shutdownPromise;
 let backendStderr = '';
+let smokeBackupPath;
 
 function printSmokeResult(name, value) {
   if (isSmokeTest) process.stdout.write(`${name}=${value}\n`);
@@ -89,6 +94,10 @@ function databaseUrl() {
   return `jdbc:sqlite:${databasePath}`;
 }
 
+function backupsDirectory() {
+  return path.join(applicationDataDirectory(), 'backups');
+}
+
 function waitForExit(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
 
@@ -105,6 +114,7 @@ function waitForExit(child, timeoutMs) {
 }
 
 async function startBackend() {
+  startupComplete = false;
   const jar = backendJar();
   if (!existsSync(jar)) {
     throw new Error('No se encontró el JAR del backend. Ejecuta primero el comando de inicio documentado.');
@@ -113,9 +123,11 @@ async function startBackend() {
   sessionToken = randomBytes(32).toString('base64url');
   const child = spawn(javaExecutable(), [
     '-jar', jar,
+    `--server.port=${backendPort ?? 0}`,
     `--spring.datasource.url=${databaseUrl()}`,
     '--spring.datasource.driver-class-name=org.sqlite.JDBC',
     `--ranik.store-profile.media-directory=${path.join(applicationDataDirectory(), 'store-media')}`,
+    `--ranik.backup.directory=${backupsDirectory()}`,
   ], {
     cwd: projectRoot,
     windowsHide: true,
@@ -142,7 +154,7 @@ async function startBackend() {
     child.once('error', (error) => fail(new Error(`No se pudo iniciar Java: ${error.message}`)));
     child.once('exit', (code, signal) => {
       if (!settled) fail(new Error(`Spring Boot terminó antes de estar listo (código ${code ?? signal}).`));
-      if (startupComplete && !stopping) {
+      if (startupComplete && !stopping && !restartingBackend) {
         dialog.showErrorBox('Ranik Store', 'El backend Spring Boot terminó inesperadamente. Cierra y vuelve a abrir la aplicación.');
         void requestApplicationQuit();
       }
@@ -194,6 +206,305 @@ async function backendRequest(pathname, timeoutMs = 2500) {
     signal: AbortSignal.timeout(timeoutMs),
   });
   return response;
+}
+
+async function backupApiRequest(pathname, method, body, timeoutMs = 30000) {
+  const response = await fetch(`http://127.0.0.1:${backendPort}${pathname}`, {
+    method,
+    headers: {
+      'X-Ranik-Session': sessionToken,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    let message = `El servicio local rechazó la operación de copia (HTTP ${response.status}).`;
+    try {
+      const payload = JSON.parse(text);
+      if (typeof payload.message === 'string') message = payload.message;
+    } catch {
+      // Do not surface unstructured backend response content.
+    }
+    throw new Error(message);
+  }
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('El servicio local devolvió una respuesta de copia no válida.');
+  }
+}
+
+async function uploadBackupFile(importId, selectedPath) {
+  const size = (await stat(selectedPath)).size;
+  if (size < 1 || size > maxBackupBytes) {
+    throw new Error('La copia debe tener un tamaño mayor que cero y no superar 2 GB.');
+  }
+  const response = await fetch(
+    `http://127.0.0.1:${backendPort}/api/backups/imports/${importId}.rse`,
+    {
+      method: 'PUT',
+      headers: {
+        'X-Ranik-Session': sessionToken,
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(size),
+      },
+      body: Readable.toWeb(createReadStream(selectedPath)),
+      duplex: 'half',
+      signal: AbortSignal.timeout(10 * 60 * 1000),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`No fue posible preparar el archivo seleccionado (HTTP ${response.status}).`);
+  }
+}
+
+async function downloadBackupFile(operationId, checksum, destination) {
+  const response = await fetch(
+    `http://127.0.0.1:${backendPort}/api/backups/exports/${operationId}.rse`,
+    {
+      headers: { 'X-Ranik-Session': sessionToken },
+      signal: AbortSignal.timeout(10 * 60 * 1000),
+    },
+  );
+  if (!response.ok || !response.body) {
+    throw new Error(`No fue posible descargar la copia cifrada (HTTP ${response.status}).`);
+  }
+  const expectedSize = Number(response.headers.get('content-length'));
+  if (!Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > maxBackupBytes) {
+    throw new Error('El tamaño informado por el servicio para la copia no es válido.');
+  }
+
+  const temporary = `${destination}.${randomUUID()}.partial`;
+  const digest = createHash('sha256');
+  let written = 0;
+  const input = Readable.fromWeb(response.body);
+  input.on('data', (chunk) => {
+    written += chunk.length;
+    digest.update(chunk);
+    if (written > maxBackupBytes) input.destroy(new Error('La copia cifrada supera el límite permitido.'));
+  });
+  try {
+    await pipeline(input, createWriteStream(temporary, { flags: 'wx' }));
+    if (written !== expectedSize || digest.digest('hex') !== checksum) {
+      throw new Error('La copia descargada está incompleta o no coincide con su verificación.');
+    }
+    await rename(temporary, destination);
+  } catch (error) {
+    await unlink(temporary).catch(() => {});
+    throw error;
+  }
+}
+
+async function removeIfExists(target) {
+  await rm(target, { recursive: true, force: true });
+}
+
+function restoreTransactionDirectory(id) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) {
+    throw new Error('El identificador de restauración no es válido.');
+  }
+  return path.join(backupsDirectory(), 'restore-transactions', id);
+}
+
+async function writeRestoreJournal(directory, journal) {
+  const temporary = path.join(directory, 'journal.json.partial');
+  await writeFile(temporary, JSON.stringify(journal), { flag: 'w' });
+  await rename(temporary, path.join(directory, 'journal.json'));
+}
+
+async function moveIfPresent(source, destination) {
+  if (existsSync(source)) {
+    await mkdir(path.dirname(destination), { recursive: true });
+    await rename(source, destination);
+    return true;
+  }
+  return false;
+}
+
+async function rollbackRestore(id, journal) {
+  const transaction = restoreTransactionDirectory(id);
+  const dataDirectory = applicationDataDirectory();
+  const database = path.join(dataDirectory, 'ranik-store.db');
+  const media = path.join(dataDirectory, 'store-media');
+  const oldDatabase = path.join(transaction, 'old-database.db');
+  const oldMedia = path.join(transaction, 'old-media');
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    const oldSidecar = path.join(transaction, `old-database.db${suffix}`);
+    const liveSidecar = `${database}${suffix}`;
+    if (journal.sidecars[suffix]) {
+      if (existsSync(oldSidecar)) {
+        await unlink(liveSidecar).catch((error) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        await rename(oldSidecar, liveSidecar);
+      }
+    } else {
+      await unlink(liveSidecar).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+    }
+  }
+  if (existsSync(oldDatabase)) {
+    await unlink(database).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    await rename(oldDatabase, database);
+  } else if (!journal.hadDatabase) {
+    await unlink(database).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+  }
+  if (existsSync(oldMedia)) {
+    await removeIfExists(media);
+    await rename(oldMedia, media);
+  } else if (!journal.hadMedia) {
+    await removeIfExists(media);
+  }
+}
+
+async function swapRestoredFiles(id) {
+  const transaction = restoreTransactionDirectory(id);
+  const stage = path.join(backupsDirectory(), 'restore-staging', id, 'content');
+  const dataDirectory = applicationDataDirectory();
+  const database = path.join(dataDirectory, 'ranik-store.db');
+  const media = path.join(dataDirectory, 'store-media');
+  const stagedDatabase = path.join(stage, 'database', 'ranik-store.db');
+  const stagedMedia = path.join(stage, 'media');
+  if (!existsSync(stagedDatabase) || !existsSync(stagedMedia)) {
+    throw new Error('La copia preparada no contiene la base de datos o los archivos necesarios.');
+  }
+  await mkdir(transaction, { recursive: false });
+  const journal = {
+    id,
+    status: 'PREPARING',
+    hadDatabase: existsSync(database),
+    hadMedia: existsSync(media),
+    sidecars: {},
+  };
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    journal.sidecars[suffix] = existsSync(`${database}${suffix}`);
+  }
+  await writeRestoreJournal(transaction, journal);
+  try {
+    await rename(stagedDatabase, path.join(transaction, 'new-database.db'));
+    await rename(stagedMedia, path.join(transaction, 'new-media'));
+    await moveIfPresent(database, path.join(transaction, 'old-database.db'));
+    await moveIfPresent(media, path.join(transaction, 'old-media'));
+    for (const suffix of ['-wal', '-shm', '-journal']) {
+      await moveIfPresent(`${database}${suffix}`, path.join(transaction, `old-database.db${suffix}`));
+    }
+    await rename(path.join(transaction, 'new-database.db'), database);
+    await rename(path.join(transaction, 'new-media'), media);
+    journal.status = 'SWAPPED';
+    await writeRestoreJournal(transaction, journal);
+    return journal;
+  } catch (error) {
+    await rollbackRestore(id, journal);
+    await removeIfExists(transaction);
+    throw error;
+  }
+}
+
+async function recoverInterruptedRestores() {
+  const root = path.join(backupsDirectory(), 'restore-transactions');
+  if (!existsSync(root)) return;
+  const { readdir } = await import('node:fs/promises');
+  for (const id of await readdir(root)) {
+    const transaction = restoreTransactionDirectory(id);
+    const journalPath = path.join(transaction, 'journal.json');
+    let journal;
+    try {
+      journal = JSON.parse(await readFile(journalPath, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        await removeIfExists(transaction);
+        continue;
+      }
+      throw new Error(`No se puede verificar la recuperación pendiente ${id}: ${error.message}`);
+    }
+    if (journal.id !== id || !['PREPARING', 'SWAPPED', 'COMMITTED'].includes(journal.status)) {
+      throw new Error(`El registro de recuperación ${id} no es válido.`);
+    }
+    if (journal.status !== 'COMMITTED') await rollbackRestore(id, journal);
+    await removeIfExists(transaction);
+  }
+}
+
+function escapeXml(value) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+function quoteTaskArgument(value) {
+  return `"${value.replaceAll('"', '\\"')}"`;
+}
+
+async function registerAutomaticBackupTask() {
+  if (process.platform !== 'win32' || isSmokeTest) return;
+  const taskUser = process.env.USERDOMAIN && process.env.USERNAME
+    ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+    : process.env.USERNAME;
+  if (!taskUser) throw new Error('No se pudo determinar la cuenta de Windows para programar las copias.');
+
+  const java = javaExecutable();
+  const jar = backendJar();
+  const springArguments = [
+    '-jar',
+    quoteTaskArgument(jar),
+    '--ranik.maintenance-backup',
+    quoteTaskArgument(`--spring.datasource.url=${databaseUrl()}`),
+    quoteTaskArgument(`--spring.datasource.driver-class-name=org.sqlite.JDBC`),
+    quoteTaskArgument(`--ranik.store-profile.media-directory=${path.join(applicationDataDirectory(), 'store-media')}`),
+    quoteTaskArgument(`--ranik.backup.directory=${backupsDirectory()}`),
+  ].join(' ');
+  const now = new Date();
+  const date = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-');
+  const workingDirectory = app.isPackaged ? path.dirname(jar) : projectRoot;
+  const xml = `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Crea y conserva las copias automáticas locales de Ranik Store.</Description></RegistrationInfo>
+  <Triggers><CalendarTrigger><StartBoundary>${date}T03:00:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>${escapeXml(taskUser)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><StartWhenAvailable>true</StartWhenAvailable><Enabled>true</Enabled><Hidden>false</Hidden><ExecutionTimeLimit>PT1H</ExecutionTimeLimit></Settings>
+  <Actions Context="Author"><Exec><Command>${escapeXml(java)}</Command><Arguments>${escapeXml(springArguments)}</Arguments><WorkingDirectory>${escapeXml(workingDirectory)}</WorkingDirectory></Exec></Actions>
+</Task>`;
+  const xmlPath = path.join(applicationDataDirectory(), 'backup-task-registration.xml');
+  await writeFile(xmlPath, `\uFEFF${xml}`, 'utf16le');
+  try {
+    await new Promise((resolve, reject) => {
+      const process = spawn('schtasks.exe', [
+        '/Create',
+        '/TN',
+        'Ranik Store Automatic Backup',
+        '/XML',
+        xmlPath,
+        '/F',
+      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      process.stdout.setEncoding('utf8');
+      process.stderr.setEncoding('utf8');
+      process.stdout.on('data', (chunk) => { output = (output + chunk).slice(-4000); });
+      process.stderr.on('data', (chunk) => { output = (output + chunk).slice(-4000); });
+      process.once('error', reject);
+      process.once('close', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(output.trim() || `schtasks.exe terminó con código ${code}.`));
+      });
+    });
+  } finally {
+    await unlink(xmlPath).catch(() => {});
+  }
 }
 
 async function waitForBackendHealth() {
@@ -307,6 +618,156 @@ function registerIpcHandlers() {
     return `data:${contentType};base64,${bytes.toString('base64')}`;
   });
 
+  ipcMain.handle('ranik:export-encrypted-backup', async (event, password) => {
+    assertTrustedFrame(event);
+    if (typeof password !== 'string' || password.length < 12 || password.length > 256) {
+      throw new Error('La contraseña de la copia debe tener entre 12 y 256 caracteres.');
+    }
+    const prepared = await backupApiRequest('/api/backups/exports', 'POST', { password }, 10 * 60 * 1000);
+    const fileName = `ranik-backup-${new Date().toISOString().replaceAll(':', '-').slice(0, 16)}.rse`;
+    const selection = isSmokeTest
+      ? { canceled: false, filePath: path.join(backupsDirectory(), 'smoke-export.rse') }
+      : await dialog.showSaveDialog(mainWindow, {
+        title: 'Exportar copia cifrada',
+        defaultPath: path.join(app.getPath('documents'), fileName),
+        filters: [{ name: 'Copia cifrada de Ranik Store', extensions: ['rse'] }],
+      });
+    if (selection.canceled || !selection.filePath) {
+      await backupApiRequest(`/api/backups/exports/${prepared.operationId}/failed`, 'POST', {
+        reason: 'La exportación fue cancelada antes de guardar el archivo.',
+      });
+      return { saved: false };
+    }
+    if (path.extname(selection.filePath).toLowerCase() !== '.rse') {
+      await backupApiRequest(`/api/backups/exports/${prepared.operationId}/failed`, 'POST', {
+        reason: 'La ruta seleccionada no tiene la extensión .rse.',
+      });
+      throw new Error('Guarda la copia usando la extensión .rse.');
+    }
+
+    try {
+      await downloadBackupFile(prepared.operationId, prepared.checksum, selection.filePath);
+      await backupApiRequest(`/api/backups/exports/${prepared.operationId}/complete`, 'POST', {
+        path: selection.filePath,
+        checksum: prepared.checksum,
+        schemaVersion: prepared.schemaVersion,
+        startedAt: prepared.startedAt,
+      });
+      if (isSmokeTest) smokeBackupPath = selection.filePath;
+      return { saved: true };
+    } catch (error) {
+      await backupApiRequest(`/api/backups/exports/${prepared.operationId}/failed`, 'POST', {
+        reason: error instanceof Error ? error.message : 'No fue posible guardar la exportación.',
+      }).catch(() => {});
+      throw error;
+    }
+  });
+
+  ipcMain.handle('ranik:select-backup-for-restore', async (event) => {
+    assertTrustedFrame(event);
+    const selection = isSmokeTest && smokeBackupPath
+      ? { canceled: false, filePaths: [smokeBackupPath] }
+      : await dialog.showOpenDialog(mainWindow, {
+        title: 'Seleccionar copia cifrada',
+        properties: ['openFile'],
+        filters: [{ name: 'Copia cifrada de Ranik Store', extensions: ['rse'] }],
+      });
+    if (selection.canceled || selection.filePaths.length !== 1) return { selected: false };
+
+    const selectedPath = selection.filePaths[0];
+    const fileName = path.basename(selectedPath);
+    if (fileName.length > 255 || path.extname(fileName).toLowerCase() !== '.rse') {
+      throw new Error('Selecciona un archivo de copia cifrada con extensión .rse.');
+    }
+    const importId = randomUUID();
+    await uploadBackupFile(importId, selectedPath);
+    return { selected: true, importId, fileName };
+  });
+
+  ipcMain.handle('ranik:restore-backup', async (event, request) => {
+    assertTrustedFrame(event);
+    if (!request || typeof request !== 'object'
+        || typeof request.importId !== 'string'
+        || !documentIdPattern.test(request.importId)
+        || typeof request.password !== 'string'
+        || request.password.length < 12
+        || request.password.length > 256
+        || typeof request.fileName !== 'string'
+        || path.basename(request.fileName) !== request.fileName
+        || request.fileName.length > 255) {
+      throw new Error('Los datos seleccionados para restaurar no son válidos.');
+    }
+
+    const { importId, password, fileName } = request;
+    let prepared;
+    let completion;
+    let journal;
+    let restoreId;
+    let backendWasStopped = false;
+    try {
+      prepared = await backupApiRequest('/api/backups/imports/prepare', 'POST', {
+        importId,
+        password,
+        sourcePath: fileName,
+      }, 10 * 60 * 1000);
+      restoreId = prepared.operationId;
+      completion = {
+        path: fileName,
+        checksum: prepared.checksum,
+        schemaVersion: prepared.schemaVersion,
+        startedAt: prepared.startedAt,
+      };
+      restartingBackend = true;
+      backendWasStopped = true;
+      if (!await closeBackend()) throw new Error('No fue posible detener Spring Boot de forma segura.');
+      journal = await swapRestoredFiles(restoreId);
+      await startBackend();
+      restartingBackend = false;
+      await backupApiRequest(`/api/backups/restores/${restoreId}/complete`, 'POST', completion, 30000);
+      journal.status = 'COMMITTED';
+      await writeRestoreJournal(restoreTransactionDirectory(restoreId), journal);
+      await removeIfExists(restoreTransactionDirectory(restoreId));
+      return {
+        restored: true,
+        safetyBackupCreated: prepared.safetyBackupCreated === true,
+      };
+    } catch (error) {
+      let recoveryError;
+      if (journal) {
+        try {
+          if (backendProcess) await closeBackend();
+          await rollbackRestore(restoreId, journal);
+          await removeIfExists(restoreTransactionDirectory(restoreId));
+        } catch (rollbackError) {
+          recoveryError = rollbackError;
+        }
+      }
+      if (backendWasStopped || journal) {
+        try {
+          restartingBackend = true;
+          await startBackend();
+          restartingBackend = false;
+        } catch (restartError) {
+          recoveryError = restartError;
+        }
+      }
+      if (prepared && completion && restoreId && backendProcess) {
+        await backupApiRequest(`/api/backups/restores/${restoreId}/failed`, 'POST', {
+          completion,
+          reason: error instanceof Error ? error.message : 'La restauración no pudo completarse.',
+        }, 30000).catch(() => {});
+      }
+      if (recoveryError) {
+        throw new Error(
+          `La restauración falló y la recuperación automática no terminó: ${
+            recoveryError instanceof Error ? recoveryError.message : 'error desconocido'
+          }. No cierres la aplicación.`,
+        );
+      }
+      throw error;
+    }
+  });
+
   ipcMain.handle('ranik:api-request', async (event, request) => {
     assertTrustedFrame(event);
     if (!request || typeof request !== 'object' || Array.isArray(request)) {
@@ -349,11 +810,13 @@ function registerIpcHandlers() {
     const isAllowedReportRequest = reportPaths.has(target.pathname) && method === 'GET';
     const isAllowedStoreProfileRequest = target.pathname === '/api/store-profile'
       && (method === 'GET' || method === 'PUT');
+    const isAllowedBackupRequest = (target.pathname === '/api/backups' && method === 'GET')
+      || (target.pathname === '/api/backups/local' && method === 'POST');
 
     if (target.origin !== `http://127.0.0.1:${backendPort}`
         || (!isCatalogRoute && !isAllowedInventoryRequest && !isAllowedCustomerRequest
           && !isAllowedOrderRequest && !isAllowedShipmentRequest && !isAllowedPaymentRequest
-          && !isAllowedReportRequest && !isAllowedStoreProfileRequest)) {
+          && !isAllowedReportRequest && !isAllowedStoreProfileRequest && !isAllowedBackupRequest)) {
       throw new Error('Ruta de API no permitida.');
     }
 
@@ -527,6 +990,7 @@ async function createMainWindow(rendererUrl) {
   });
 
   await mainWindow.loadURL(rendererUrl);
+  mainWindow.maximize();
   mainWindow.show();
 }
 
@@ -594,7 +1058,8 @@ async function waitForRendererPing() {
         if (settings.getAttribute('aria-current') !== 'page'
             || location.hash !== '#/settings/store'
             || document.querySelector('.topbar h1')?.textContent !== 'Perfil del negocio'
-            || !document.querySelector('[name="commercialName"]')) return false;
+            || !document.querySelector('[name="commercialName"]')
+            || ![...document.querySelectorAll('h2')].some((heading) => heading.textContent === 'Copias de seguridad')) return false;
         const unauthorizedLogoRoute = await window.ranik.api.request({
           path: '/api/store-profile/logo',
           method: 'GET',
@@ -763,6 +1228,20 @@ async function runSmokeChecks() {
       && Array.isArray(inventoryData.variants.content);
   })()`, true);
   if (!reportProbes) throw new Error('Los endpoints permitidos de dashboard y reportes no respondieron como se esperaba.');
+  const backupApiProbe = await mainWindow.webContents.executeJavaScript(`(async () => {
+    const request = window.ranik.api.request;
+    const history = await request({ path: '/api/backups', method: 'GET' });
+    const page = history.status === 200 ? JSON.parse(history.body) : undefined;
+    if (!Array.isArray(page?.history)) return false;
+    const manual = await request({ path: '/api/backups/local', method: 'POST' });
+    const created = manual.status === 200 ? JSON.parse(manual.body) : undefined;
+    const forbidden = await request({ path: '/api/backups/automatic', method: 'POST' })
+      .then(() => false, () => true);
+    return created?.operation === 'LOCAL' && created?.triggerType === 'MANUAL'
+      && created?.status === 'SUCCESS' && forbidden;
+  })()`, true);
+  if (!backupApiProbe) throw new Error('La API protegida de copias locales o su allowlist no respondió correctamente.');
+  printSmokeResult('SMOKE_BACKUPS_API', 'ok');
   const reportTypeProbe = await mainWindow.webContents.executeJavaScript(`(async () => {
     location.hash = '#/reports';
     const waitFor = async (test) => {
@@ -801,12 +1280,19 @@ async function runSmokeChecks() {
       if (!document.querySelector('.report-table-card')) {
         return 'La pantalla de reportes quedó en blanco al cambiar a ' + kind + '.';
       }
+      if (!await waitFor(() => {
+        const button = document.querySelector('.reports-toolbar > button');
+        return button && !button.disabled && button.textContent.trim() === 'Exportar CSV';
+      })) {
+        return 'El botón Exportar CSV no quedó listo para ' + kind + '.';
+      }
       const exportButton = document.querySelector('.reports-toolbar > button');
       const bounds = exportButton?.getBoundingClientRect();
-      if (!bounds) return 'No se encontró el botón Exportar CSV para ' + kind + '.';
+      const toolbarBounds = document.querySelector('.reports-toolbar')?.getBoundingClientRect();
+      if (!bounds || !toolbarBounds) return 'No se encontró el botón Exportar CSV para ' + kind + '.';
       exportButtonSizes.push({
-        x: Math.round(bounds.x),
-        y: Math.round(bounds.y),
+        x: Math.round(bounds.x - toolbarBounds.x),
+        y: Math.round(bounds.y - toolbarBounds.y),
         width: Math.round(bounds.width),
         height: Math.round(bounds.height),
       });
@@ -815,7 +1301,8 @@ async function runSmokeChecks() {
         || size.y !== exportButtonSizes[0].y
         || size.width !== exportButtonSizes[0].width
         || size.height !== exportButtonSizes[0].height)) {
-      return 'El botón Exportar CSV cambió de tamaño o alineación entre tipos de reporte.';
+      return 'El botón Exportar CSV cambió de tamaño o alineación entre tipos de reporte: '
+        + JSON.stringify(exportButtonSizes);
     }
     return true;
   })()`, true);
@@ -1312,11 +1799,51 @@ async function runSmokeChecks() {
   const isolatedBridge = await mainWindow.webContents.executeJavaScript(
     "typeof require === 'undefined' && typeof process === 'undefined' && " +
       "Object.keys(window.ranik).sort().join(',') === " +
-      "'api,exportDocumentPdf,exportReportCsv,getStoreLogo,ping,selectStoreLogo'",
+      "'api,exportDocumentPdf,exportEncryptedBackup,exportReportCsv,getStoreLogo,ping,restoreBackup,selectBackupForRestore,selectStoreLogo'",
     true,
   );
   if (!isolatedBridge) throw new Error('El renderer expone capacidades que deberían permanecer en Electron Main.');
   printSmokeResult('SMOKE_API_BRIDGE', 'ok');
+  if (!mainWindow.isMaximized()) throw new Error('La ventana de inicio no se abrió maximizada.');
+  mainWindow.minimize();
+  if (!mainWindow.isMinimized()) throw new Error('La ventana no pudo minimizarse.');
+  mainWindow.restore();
+  if (!mainWindow.isMaximized()) throw new Error('La ventana no pudo restaurarse a su estado maximizado.');
+  const backupProbe = await mainWindow.webContents.executeJavaScript(`(async () => {
+    const password = 'SmokeBackupPassword!123';
+    const exported = await window.ranik.exportEncryptedBackup(password);
+    if (!exported.saved) return 'No se exportó la copia cifrada.';
+    const selected = await window.ranik.selectBackupForRestore();
+    if (!selected.selected || !selected.importId || !selected.fileName) {
+      return 'No se pudo seleccionar la copia cifrada de prueba.';
+    }
+    const wrongPasswordRejected = await window.ranik.restoreBackup({
+      importId: selected.importId,
+      password: 'Incorrect-Smoke-Password!',
+      fileName: selected.fileName,
+    }).then(() => false, (error) => error.message.includes('contraseña es incorrecta'));
+    if (!wrongPasswordRejected) return 'No se rechazó la contraseña incorrecta de la copia.';
+    const serviceStillAvailable = await window.ranik.api.request({
+      path: '/api/backups',
+      method: 'GET',
+    });
+    if (serviceStillAvailable.status !== 200) return 'El backend no siguió disponible tras rechazar la contraseña.';
+    const restored = await window.ranik.restoreBackup({
+      importId: selected.importId,
+      password,
+      fileName: selected.fileName,
+    });
+    if (!restored.restored || !restored.safetyBackupCreated) {
+      return 'No se completó la restauración de prueba o faltó la copia previa.';
+    }
+    const history = await window.ranik.api.request({ path: '/api/backups', method: 'GET' });
+    const data = history.status === 200 ? JSON.parse(history.body) : undefined;
+    return data?.history?.some((entry) => entry.operation === 'RESTORE' && entry.status === 'SUCCESS')
+      ? true
+      : 'El historial no registró la restauración completada.';
+  })()`, true);
+  if (backupProbe !== true) throw new Error(`El smoke test de copias cifradas falló: ${backupProbe}`);
+  printSmokeResult('SMOKE_BACKUP_RESTORE', 'ok');
   if (!isSmokeHold) app.quit();
 }
 
@@ -1333,11 +1860,29 @@ app.on('window-all-closed', () => {
 app.whenReady().then(async () => {
   try {
     registerIpcHandlers();
+    await recoverInterruptedRestores();
     await startBackend();
+    let taskWarning;
+    try {
+      await registerAutomaticBackupTask();
+    } catch (error) {
+      taskWarning = error instanceof Error ? error.message : 'No fue posible registrar la tarea diaria de copias.';
+      process.stderr.write(`No se pudo programar la copia diaria: ${taskWarning}\n`);
+    }
     const rendererUrl = isProductionMode
       ? `http://127.0.0.1:${backendPort}/`
       : await createDevelopmentServer();
     await createMainWindow(rendererUrl);
+    if (taskWarning && !isSmokeTest) {
+      await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: 'Copias automáticas no programadas',
+        message: 'Ranik Store no pudo programar la copia automática diaria.',
+        detail: `${taskWarning}\n\nPuedes crear copias manuales desde Configuración.`,
+        buttons: ['Continuar'],
+        defaultId: 0,
+      });
+    }
     if (isSmokeTest) await runSmokeChecks();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error de inicio desconocido.';

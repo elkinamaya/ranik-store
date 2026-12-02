@@ -57,7 +57,7 @@ class InventoryIntegrationTest {
         try (ConfigurableApplicationContext context = startApplication(jdbcUrl)) {
             assertThat(Arrays.stream(context.getBean(Flyway.class).info().applied())
                     .map(info -> info.getVersion().getVersion()).toList())
-                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
             assertThat(context.getBean(JdbcTemplate.class).queryForObject("PRAGMA foreign_keys", Integer.class))
                     .isEqualTo(1);
 
@@ -188,7 +188,7 @@ class InventoryIntegrationTest {
                     .isEqualTo(1);
             assertThat(Arrays.stream(restarted.getBean(Flyway.class).info().applied())
                     .map(info -> info.getVersion().getVersion()).toList())
-                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
         }
     }
 

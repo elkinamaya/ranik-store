@@ -4,7 +4,7 @@ Ranik Store es una aplicación local de escritorio para que el propietario de un
 
 ## Estado actual
 
-El MVP funcional está implementado en la arquitectura Electron + React/TypeScript/Vite + Spring Boot 4.2.0 y Java 21, con SQLite y Flyway. Incluye catálogo de productos y variantes, movimientos y reservas de inventario, clientes registrados u ocasionales, pedidos, pagos parciales, envíos y recogidas, reportes y CSV, configuración del negocio/logo y comprobantes PDF comerciales no fiscales.
+El MVP funcional está implementado en la arquitectura Electron + React/TypeScript/Vite + Spring Boot 4.2.0 y Java 21, con SQLite y Flyway. Incluye catálogo de productos y variantes, movimientos y reservas de inventario, clientes registrados u ocasionales, pedidos, pagos parciales, envíos y recogidas, reportes y CSV, configuración del negocio/logo, comprobantes PDF comerciales no fiscales y copias de seguridad locales con exportación cifrada y restauración.
 
 El acceso a la aplicación depende de la cuenta de Windows del propietario; no existe PIN propio ni autenticación local adicional. El backend local conserva el token técnico de sesión gestionado por Electron. El proyecto aún no tiene runtime empaquetado ni instalador final de Windows y **no está listo para distribución**.
 
@@ -54,4 +54,4 @@ La suite Maven ejecuta las pruebas del backend. El smoke test de escritorio cons
 - `desktop/`: proceso principal/preload de Electron y smoke tests.
 - `docs/`: decisiones funcionales y técnicas.
 
-En `docs/`, `01-identidad-visual.md` define la interfaz; `02-modulos-funcionales.md` y `05-alcance-mvp.md` describen funciones y límites; `03-modelo-dominio.md` documenta entidades e invariantes; `04-arquitectura-funcional.md` explica módulos y límites técnicos; `06-decisiones-tecnicas.md` recoge decisiones de implementación. La base y los medios locales se guardan en la carpeta `userData` de Electron, fuera de los archivos instalados. Consulta también [README de backend](backend/README.md) y [README de Electron](desktop/README.md).
+En `docs/`, `01-identidad-visual.md` define la interfaz; `02-modulos-funcionales.md` y `05-alcance-mvp.md` describen funciones y límites; `03-modelo-dominio.md` documenta entidades e invariantes; `04-arquitectura-funcional.md` explica módulos y límites técnicos; `06-decisiones-tecnicas.md` recoge decisiones de implementación. La base, los medios y las copias locales se guardan en la carpeta persistente de datos de Electron, fuera de los archivos instalados. Consulta también [README de backend](backend/README.md) y [README de Electron](desktop/README.md).

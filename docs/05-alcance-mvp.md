@@ -76,8 +76,8 @@ Estas funciones podrán diseñarse posteriormente sin añadir ajustes de saldo a
 Las decisiones funcionales del MVP están cerradas. Los siguientes puntos son comprobaciones/selecciones técnicas de implementación, no bloqueos de diseño ni decisiones funcionales pendientes:
 
 - **PDF:** PDFBox 3.0.8 con licencia Apache 2.0; generación local compatible con Java 21 y guardado mediante el diálogo nativo de Electron.
-- **Windows Task Scheduler:** configurar y validar su ejecución real con la cuenta local, runtime empaquetado y comportamiento tras una hora omitida.
-- **Argon2id/cifrado:** seleccionar biblioteca Java después de verificar compatibilidad con Java 21, mantenimiento y licencia. El algoritmo de cifrado y KDF ya están aprobados: AES-256-GCM y Argon2id.
+- **Windows Task Scheduler:** Electron registra una tarea diaria S4U bajo la cuenta del propietario, con `StartWhenAvailable` y modo de mantenimiento Java sin REST. Debe validarse su ejecución con el runtime empaquetado en cada Windows objetivo antes de distribuir.
+- **Argon2id/cifrado:** seleccionado `org.bouncycastle:bcprov-jdk18on:1.87` para Argon2id; AES-256-GCM usa JCE. La contraseña de exportación nunca se almacena.
 
 ## Secuencia de implementación aprobada
 

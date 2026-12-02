@@ -6,6 +6,7 @@ import { Input } from '../../components/ui/Input';
 import type { RanikBridge } from '../../api/contracts';
 import { getStoreProfile, updateStoreProfile } from './storeProfileService';
 import type { StoreDateFormat, StoreProfileUpdate } from './storeProfileTypes';
+import { BackupSettingsPanel } from './BackupSettingsPanel';
 
 const emptyProfile: StoreProfileUpdate = {
   commercialName: '',
@@ -242,6 +243,7 @@ export function StoreSettingsPage() {
           </div>
         </div>
       </Card>
+      <BackupSettingsPanel />
     </div>
   );
 }

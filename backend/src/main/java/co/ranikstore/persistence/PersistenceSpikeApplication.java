@@ -2,6 +2,7 @@ package co.ranikstore.persistence;
 
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Arrays;
 import java.util.regex.Pattern;
 
 @SpringBootApplication(scanBasePackages = "co.ranikstore")
@@ -20,8 +22,13 @@ import java.util.regex.Pattern;
 public class PersistenceSpikeApplication {
 
     private static final Pattern TOKEN_PATTERN = Pattern.compile("[A-Za-z0-9_-]{43}");
+    private static final String MAINTENANCE_BACKUP_ARGUMENT = "--ranik.maintenance-backup";
 
     public static void main(String[] args) {
+        if (Arrays.asList(args).contains(MAINTENANCE_BACKUP_ARGUMENT)) {
+            runMaintenanceBackup(args);
+            return;
+        }
         var controlOutput = System.out;
         try {
             BufferedReader controlInput = new BufferedReader(
@@ -45,6 +52,28 @@ public class PersistenceSpikeApplication {
             controlThread.start();
         } catch (Exception exception) {
             System.err.println("No fue posible iniciar el backend de escritorio: " + exception.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static void runMaintenanceBackup(String[] args) {
+        System.setOut(System.err);
+        String[] springArguments = Arrays.stream(args)
+                .filter(argument -> !MAINTENANCE_BACKUP_ARGUMENT.equals(argument))
+                .toArray(String[]::new);
+        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(PersistenceSpikeApplication.class)
+                .web(WebApplicationType.NONE)
+                .properties(Map.of("spring.main.banner-mode", "off"))
+                .run(springArguments)) {
+            var result = context.getBean(co.ranikstore.backup.service.BackupService.class)
+                    .runAutomaticIfDue();
+            if (!"SUCCESS".equals(result.status())) {
+                throw new IllegalStateException("La copia automática no terminó correctamente.");
+            }
+            System.err.println("La copia automática local terminó correctamente.");
+            if (result.errorSummary() != null) System.err.println(result.errorSummary());
+        } catch (Exception exception) {
+            System.err.println("Falló la copia automática de Ranik Store: " + exception.getMessage());
             System.exit(1);
         }
     }

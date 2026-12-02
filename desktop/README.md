@@ -1,6 +1,7 @@
 # Integración de escritorio
 
-Electron es el contenedor local de Ranik Store. Su proceso Main inicia Spring Boot, genera el token técnico de sesión, restringe las rutas y operaciones IPC, y carga React mediante preload. La aplicación incluye catálogo, inventario, clientes, pedidos, pagos, reportes, configuración del negocio y comprobantes PDF.
+Electron es el contenedor local de Ranik Store. Su proceso Main inicia Spring Boot, genera el token técnico de sesión, restringe las rutas y operaciones IPC, y carga React mediante preload. La aplicación incluye catálogo, inventario, clientes, pedidos, pagos, reportes, configuración del negocio, comprobantes PDF y copias/restauración locales.
+La ventana se abre maximizada con barra de título y controles normales; no utiliza modo kiosk ni pantalla completa.
 
 ## Requisitos
 
@@ -30,6 +31,10 @@ El script construye frontend y backend, incorpora `frontend/dist` al JAR, e inic
 Electron inicia `java -jar` como proceso hijo con stdin, stdout y stderr conectados a pipes privadas del proceso. Envía `SESSION <token aleatorio>` por stdin; el token no aparece en argumentos, variables de entorno, archivos ni renderer. Spring reserva stdout para el mensaje de control `READY <puerto>` y envía todos los logs a stderr. El endpoint `/actuator/health` y `/api/desktop/ping` exigen el header `X-Ranik-Session`.
 
 React recibe operaciones limitadas mediante preload y `contextBridge`, incluidas solicitudes API permitidas y exportaciones específicas CSV/PDF. Electron Main valida origen/frame y agrega el token a solicitudes locales. No expone Node, `ipcRenderer`, rutas locales, el puerto ni el token al renderer.
+
+La copia/exportación/restauración usa IPC específico y diálogos nativos. Los archivos cifrados se transfieren en streaming entre Main y Spring; el renderer no recibe rutas locales ni acceso genérico al sistema de archivos. Durante una restauración Main detiene el backend, sustituye base y medios con un journal local, reinicia Spring y revierte al estado anterior ante un fallo detectado. El puerto del backend se conserva durante el reinicio para mantener el origen de la interfaz de producción.
+
+En Windows, Electron registra una tarea diaria del Programador de tareas bajo la cuenta del propietario para ejecutar el modo Java `--ranik.maintenance-backup` sin interfaz ni API REST. La tarea no guarda la contraseña de Windows y se configura para iniciarse después de una programación omitida. El registro y el runtime empaquetado deben probarse antes de distribución final.
 
 Al cerrar normalmente, Electron envía `SHUTDOWN` por stdin y espera la terminación de Spring. Si Electron termina abruptamente, Spring detecta EOF en stdin y cierra el contexto. Si el cierre no concluye a tiempo, Electron aplica un límite y finaliza el proceso hijo.
 

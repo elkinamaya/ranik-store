@@ -29,6 +29,8 @@ npm run backend:package
 
 El segundo comando usa el script real del repositorio, `mvnw.cmd -f backend\pom.xml -DskipTests package`. Maven copia `frontend/dist` a `static/`; Spring Boot sirve esos recursos en la ejecución de producción local. Para pruebas no omitas `clean test`.
 
-El JAR forma parte del flujo gestionado por Electron y espera el handshake por stdin; no está diseñado para iniciarse con doble clic. SQLite se crea en `userData` de Electron, no dentro de `backend/`.
+En la ejecución normal de escritorio, Electron inicia el JAR mediante handshake por stdin; no está diseñado para iniciarse con doble clic. SQLite se crea en `userData` de Electron, no dentro de `backend/`.
+
+El Programador de tareas de Windows puede iniciar el modo local de mantenimiento con `--ranik.maintenance-backup` y los argumentos de datasource/directorio que proporciona Electron. Ese modo no inicia HTTP ni requiere token de sesión; crea la copia automática diaria y termina con un código de error si no logra completarla. No ejecutar el JAR sin esos argumentos para este propósito.
 
 Las decisiones funcionales y de arquitectura están en [`../docs/`](../docs/); el detalle de ejecución de Electron está en [`../desktop/README.md`](../desktop/README.md).

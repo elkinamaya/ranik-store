@@ -51,7 +51,7 @@ class CatalogServicesIntegrationTest {
 
             assertThat(context.getBean(Flyway.class).info().applied())
                     .extracting(info -> info.getVersion().getVersion())
-                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
 
             ProductCategory categoryA = categoryService.create(
                     new CategoryData("  Categoría A " + suffix + "  ", "Café de origen"));

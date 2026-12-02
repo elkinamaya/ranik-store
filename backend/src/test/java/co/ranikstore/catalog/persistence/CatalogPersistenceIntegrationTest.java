@@ -43,7 +43,7 @@ class CatalogPersistenceIntegrationTest {
             assertThat(jdbc.queryForObject("PRAGMA foreign_keys", Integer.class)).isEqualTo(1);
             assertThat(Arrays.stream(firstRun.getBean(Flyway.class).info().applied())
                     .map(info -> info.getVersion().getVersion())
-                    .toList()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                    .toList()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
             assertThat(jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'inventory'",
                     Integer.class)).isEqualTo(1);
@@ -297,7 +297,7 @@ class CatalogPersistenceIntegrationTest {
                     Integer.class)).isEqualTo(1);
             assertThat(Arrays.stream(secondRun.getBean(Flyway.class).info().applied())
                     .map(info -> info.getVersion().getVersion())
-                    .toList()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                    .toList()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
         }
     }
 
