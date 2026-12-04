@@ -17,12 +17,11 @@ export interface NavigationItem {
 }
 
 export const navigationItems: NavigationItem[] = [
-  { id: 'home', label: 'Dashboard', to: '/', icon: HomeIcon },
-  { id: 'catalog', label: 'Productos', to: '/catalog/products', icon: CatalogIcon },
-  { id: 'categories', label: 'Categorías', to: '/catalog/categories', icon: CatalogIcon },
+  { id: 'home', label: 'Inicio', to: '/', icon: HomeIcon },
+  { id: 'catalog', label: 'Gestión de Productos', to: '/catalog/products', icon: CatalogIcon },
   { id: 'inventory', label: 'Inventario', to: '/inventory', icon: InventoryIcon },
-  { id: 'orders', label: 'Pedidos', to: '/orders', icon: OrdersIcon },
+  { id: 'orders', label: 'Historial de Pedidos', to: '/orders', icon: OrdersIcon },
   { id: 'customers', label: 'Clientes', to: '/customers', icon: CustomersIcon },
-  { id: 'reports', label: 'Reportes', to: '/reports', icon: ReportsIcon },
-  { id: 'settings', label: 'Configuración', to: '/settings/store', icon: SettingsIcon },
+  { id: 'reports', label: 'Dashboard', to: '/reports', icon: ReportsIcon },
+  { id: 'settings', label: 'Configuraciones', to: '/settings/store', icon: SettingsIcon },
 ];

@@ -39,14 +39,14 @@ export function CategoryFormDialog({ category, saving, onClose, onSave }: Catego
         });
         return;
       }
-      setErrors({ form: error instanceof Error ? error.message : 'No fue posible guardar la categoría.' });
+      setErrors({ form: error instanceof Error ? error.message : 'No fue posible guardar el Tipo de Café.' });
     }
   }
 
   return (
     <Dialog
-      title={editing ? 'Editar categoría' : 'Nueva categoría'}
-      description={editing ? 'Actualiza la información de esta categoría.' : 'Crea una categoría para organizar tus cafés.'}
+      title={editing ? 'Editar Tipo de Café' : 'Nuevo Tipo de Café'}
+      description={editing ? 'Actualiza la información de este tipo de café.' : 'Crea un tipo para organizar tus cafés.'}
       onClose={saving ? () => undefined : onClose}
     >
       <form className="category-form" onSubmit={(event) => void submit(event)} noValidate>
@@ -88,7 +88,7 @@ export function CategoryFormDialog({ category, saving, onClose, onSave }: Catego
         <footer className="dialog-actions">
           <Button type="button" variant="quiet" disabled={saving} onClick={onClose}>Cancelar</Button>
           <Button type="submit" disabled={saving}>
-            {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear categoría'}
+            {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear Tipo de Café'}
           </Button>
         </footer>
       </form>

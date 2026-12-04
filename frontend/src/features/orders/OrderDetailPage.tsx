@@ -324,6 +324,8 @@ export function OrderDetailPage() {
                   <div><dt>Recibe</dt><dd>{order.recipientNameSnapshot || '—'}</dd></div>
                   <div><dt>Teléfono de entrega</dt><dd>{order.recipientPhoneSnapshot || '—'}</dd></div>
                   <div className="order-detail-wide"><dt>Dirección</dt><dd>{order.deliveryAddressSnapshot || '—'}</dd></div>
+                  <div><dt>Ciudad</dt><dd>{order.deliveryCitySnapshot || '—'}</dd></div>
+                  <div><dt>Barrio</dt><dd>{order.deliveryNeighborhoodSnapshot || '—'}</dd></div>
                 </>}
                 <div className="order-detail-wide"><dt>Notas</dt><dd>{order.notes || '—'}</dd></div>
               </dl>
@@ -345,6 +347,24 @@ export function OrderDetailPage() {
               </dl>
             </Card>
           </div>
+
+
+          <section className="order-history-section" aria-labelledby="order-history-title">
+            <div className="inventory-history-heading">
+              <div><p className="section-kicker">TRAZABILIDAD</p><h3 id="order-history-title">Historial de estados</h3></div>
+            </div>
+            <Card className="order-status-history">
+              {order.history.map((entry) => (
+                <div className="order-status-entry" key={entry.id}>
+                  <span className="order-status-dot" />
+                  <div>
+                    <strong>{entry.fromStatus ? `${statusLabels[entry.fromStatus]} → ` : ''}{statusLabels[entry.toStatus]}</strong>
+                    <small>{formatDate(entry.occurredAt)}{entry.reason ? ` · ${entry.reason}` : ''}</small>
+                  </div>
+                </div>
+              ))}
+            </Card>
+          </section>
 
           <section className="order-history-section" aria-labelledby="order-payments-title">
             <div className="inventory-history-heading">
@@ -479,22 +499,7 @@ export function OrderDetailPage() {
             </Card>
           )}
 
-          <section className="order-history-section" aria-labelledby="order-history-title">
-            <div className="inventory-history-heading">
-              <div><p className="section-kicker">TRAZABILIDAD</p><h3 id="order-history-title">Historial de estados</h3></div>
-            </div>
-            <Card className="order-status-history">
-              {order.history.map((entry) => (
-                <div className="order-status-entry" key={entry.id}>
-                  <span className="order-status-dot" />
-                  <div>
-                    <strong>{entry.fromStatus ? `${statusLabels[entry.fromStatus]} → ` : ''}{statusLabels[entry.toStatus]}</strong>
-                    <small>{formatDate(entry.occurredAt)}{entry.reason ? ` · ${entry.reason}` : ''}</small>
-                  </div>
-                </div>
-              ))}
-            </Card>
-          </section>
+
         </>
       ) : (
         <EmptyState title="Pedido no disponible" description="Vuelve al listado para elegir otro pedido." />

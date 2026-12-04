@@ -76,6 +76,12 @@ public class CustomerOrder {
     @Column(name = "delivery_address_snapshot", columnDefinition = "TEXT")
     private String deliveryAddressSnapshot;
 
+    @Column(name = "delivery_city_snapshot", length = 160)
+    private String deliveryCitySnapshot;
+
+    @Column(name = "delivery_neighborhood_snapshot", length = 160)
+    private String deliveryNeighborhoodSnapshot;
+
     @Column(columnDefinition = "TEXT")
     private String notes;
 
@@ -125,6 +131,30 @@ public class CustomerOrder {
         this.notes = notes;
     }
 
+    public CustomerOrder(
+            String orderNumber,
+            Customer customer,
+            String buyerNameSnapshot,
+            String buyerPhoneSnapshot,
+            CustomerOrderStatus status,
+            OrderChannel channel,
+            DeliveryMode deliveryMode,
+            Long subtotalCop,
+            Long shippingCop,
+            Long totalCop,
+            String recipientNameSnapshot,
+            String recipientPhoneSnapshot,
+            String deliveryAddressSnapshot,
+            String deliveryCitySnapshot,
+            String deliveryNeighborhoodSnapshot,
+            String notes) {
+        this(orderNumber, customer, buyerNameSnapshot, buyerPhoneSnapshot, status, channel, deliveryMode,
+                subtotalCop, shippingCop, totalCop, recipientNameSnapshot, recipientPhoneSnapshot,
+                deliveryAddressSnapshot, notes);
+        this.deliveryCitySnapshot = deliveryCitySnapshot;
+        this.deliveryNeighborhoodSnapshot = deliveryNeighborhoodSnapshot;
+    }
+
     @PrePersist
     void beforeInsert() {
         if (id == null) id = UUID.randomUUID().toString();
@@ -154,6 +184,8 @@ public class CustomerOrder {
     public String getRecipientNameSnapshot() { return recipientNameSnapshot; }
     public String getRecipientPhoneSnapshot() { return recipientPhoneSnapshot; }
     public String getDeliveryAddressSnapshot() { return deliveryAddressSnapshot; }
+    public String getDeliveryCitySnapshot() { return deliveryCitySnapshot; }
+    public String getDeliveryNeighborhoodSnapshot() { return deliveryNeighborhoodSnapshot; }
     public String getNotes() { return notes; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
@@ -184,6 +216,28 @@ public class CustomerOrder {
         this.recipientPhoneSnapshot = recipientPhoneSnapshot;
         this.deliveryAddressSnapshot = deliveryAddressSnapshot;
         this.notes = notes;
+    }
+
+    public void updateContent(
+            Customer customer,
+            String buyerNameSnapshot,
+            String buyerPhoneSnapshot,
+            OrderChannel channel,
+            DeliveryMode deliveryMode,
+            Long subtotalCop,
+            Long shippingCop,
+            Long totalCop,
+            String recipientNameSnapshot,
+            String recipientPhoneSnapshot,
+            String deliveryAddressSnapshot,
+            String deliveryCitySnapshot,
+            String deliveryNeighborhoodSnapshot,
+            String notes) {
+        this.updateContent(customer, buyerNameSnapshot, buyerPhoneSnapshot, channel, deliveryMode,
+                subtotalCop, shippingCop, totalCop, recipientNameSnapshot, recipientPhoneSnapshot,
+                deliveryAddressSnapshot, notes);
+        this.deliveryCitySnapshot = deliveryCitySnapshot;
+        this.deliveryNeighborhoodSnapshot = deliveryNeighborhoodSnapshot;
     }
 
     public void setStatus(CustomerOrderStatus status) {

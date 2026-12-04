@@ -239,7 +239,7 @@ public class BackupArchiveService {
                 } catch (NumberFormatException exception) {
                     throw new BackupException("La versión del esquema de la copia no es compatible.", exception);
                 }
-                if (numericVersion < 10 || numericVersion > 11) {
+                if (numericVersion < 10 || numericVersion > 12) {
                     throw new BackupException("La versión del esquema de la copia no es compatible con esta aplicación.");
                 }
                 return version;
@@ -342,6 +342,27 @@ public class BackupArchiveService {
     public Path restoreStagingDirectory(String id) {
         requireId(id);
         return backupDirectory.resolve("restore-staging").resolve(id).normalize();
+    }
+
+    public ValidatedBackup validateLocalArchive(Path archive, Path stagingDirectory) {
+        try {
+            if (!Files.isRegularFile(archive, LinkOption.NOFOLLOW_LINKS)
+                    || Files.isSymbolicLink(archive)
+                    || !Files.isReadable(archive)
+                    || Files.size(archive) < 1
+                    || Files.size(archive) > MAX_ARCHIVE_BYTES) {
+                throw invalidBackup();
+            }
+            Files.createDirectories(stagingDirectory);
+            Path extracted = stagingDirectory.resolve("content");
+            Files.createDirectories(extracted);
+            BackupManifest manifest = extractAndValidate(archive, extracted);
+            return new ValidatedBackup(extracted, manifest, sha256(archive));
+        } catch (BackupException exception) {
+            throw exception;
+        } catch (IOException | RuntimeException exception) {
+            throw new BackupException("La copia local no es válida, está dañada o ya no está disponible.", exception);
+        }
     }
 
     private void snapshotDatabase(Path target) {

@@ -61,7 +61,7 @@ export function HomePage() {
         <Card className="feature-card">
           <div className="feature-icon icon-reports"><ReportsIcon size={19} /></div>
           <Badge tone="neutral">PRÓXIMAMENTE</Badge>
-          <h3>Reportes</h3>
+          <h3>Dashboard</h3>
           <p>Información de la tienda presentada de forma útil y sencilla.</p>
         </Card>
       </section>

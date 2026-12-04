@@ -22,7 +22,7 @@ public record BackupHistoryResponse(
                 history.getOperation().name(),
                 history.getTriggerType().name(),
                 history.getStatus().name(),
-                displayName(history.getPath()),
+                displayPath(history),
                 history.isEncrypted(),
                 history.getChecksum(),
                 history.getSchemaVersion(),
@@ -31,9 +31,14 @@ public record BackupHistoryResponse(
                 history.getErrorSummary());
     }
 
-    private static String displayName(String path) {
+    private static String displayPath(BackupHistory history) {
+        if (history.getOperation() != co.ranikstore.backup.domain.BackupOperation.LOCAL) {
+            return null;
+        }
+        String path = history.getPath();
+        if (path == null || path.isBlank()) return null;
         String normalized = path.replace('\\', '/');
         int separator = normalized.lastIndexOf('/');
-        return separator < 0 ? normalized : normalized.substring(separator + 1);
+        return separator < 0 ? normalized : path;
     }
 }

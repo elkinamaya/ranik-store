@@ -3,13 +3,12 @@ import { ApiError } from '../../api/ApiError';
 import { customerService } from '../customers/customerService';
 import type { Customer } from '../customers/customerTypes';
 import { Button } from '../../components/ui/Button';
-import { Dialog } from '../../components/ui/Dialog';
 import { ErrorState } from '../../components/ui/Feedback';
 import { Input } from '../../components/ui/Input';
 import { orderService } from './orderService';
 import type { DeliveryMode, OrderChannel, OrderInput, VariantOption } from './orderTypes';
 
-interface OrderFormDialogProps {
+interface OrderFormProps {
   saving: boolean;
   onClose: () => void;
   onSave: (value: OrderInput) => Promise<void>;
@@ -27,7 +26,7 @@ const currency = new Intl.NumberFormat('es-CO', {
   maximumFractionDigits: 0,
 });
 
-export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProps) {
+export function OrderForm({ saving, onClose, onSave }: OrderFormProps) {
   const [buyerMode, setBuyerMode] = useState<BuyerMode>('OCCASIONAL');
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerSearch, setCustomerSearch] = useState('');
@@ -40,6 +39,8 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryCity, setDeliveryCity] = useState('');
+  const [deliveryNeighborhood, setDeliveryNeighborhood] = useState('');
   const [notes, setNotes] = useState('');
   const [variantSearch, setVariantSearch] = useState('');
   const [variants, setVariants] = useState<VariantOption[]>([]);
@@ -51,13 +52,18 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
+      const normalizedSearch = customerSearch.trim();
+      if (!normalizedSearch) {
+        setCustomers([]);
+        return;
+      }
       const sequence = ++customerSequence.current;
       try {
         const page = await customerService.list({
-          ...(customerSearch.trim() ? { search: customerSearch.trim() } : {}),
+          search: normalizedSearch,
           active: true,
           page: 0,
-          size: 100,
+          size: 20,
         });
         if (sequence === customerSequence.current) setCustomers(page.content);
       } catch {
@@ -69,10 +75,16 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
+      const normalizedSearch = variantSearch.trim();
+      if (!normalizedSearch) {
+        setVariants([]);
+        setLoadingOptions(false);
+        return;
+      }
       const sequence = ++variantSequence.current;
       setLoadingOptions(true);
       try {
-        const page = await orderService.variants(variantSearch, 0);
+        const page = await orderService.variants(normalizedSearch, 0);
         if (sequence === variantSequence.current) setVariants(page.content);
       } catch (cause) {
         if (sequence === variantSequence.current) {
@@ -159,6 +171,8 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
         recipientName: deliveryMode === 'HOME' ? recipientName.trim() : null,
         recipientPhone: deliveryMode === 'HOME' ? recipientPhone.trim() || null : null,
         deliveryAddress: deliveryMode === 'HOME' ? deliveryAddress.trim() : null,
+        deliveryCity: deliveryMode === 'HOME' ? deliveryCity.trim() || null : null,
+        deliveryNeighborhood: deliveryMode === 'HOME' ? deliveryNeighborhood.trim() || null : null,
         notes: notes.trim() || null,
         items: lines.map((line) => ({
           variantId: line.variant.variantId,
@@ -171,12 +185,13 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
   }
 
   return (
-    <Dialog
-      title="Nuevo pedido"
-      description="Los precios y totales se calcularán nuevamente en el servicio local al guardar."
-      onClose={saving ? () => undefined : onClose}
-      size="wide"
-    >
+    <section className="order-create-panel" aria-labelledby="order-create-heading">
+      <header className="order-create-heading">
+        <div>
+          <h2 id="order-create-heading">Datos del pedido</h2>
+          <p>Completa la información del cliente, la entrega y los productos.</p>
+        </div>
+      </header>
       <form className="order-form" onSubmit={(event) => void submit(event)} noValidate>
         {error && <ErrorState title={error} />}
 
@@ -190,6 +205,14 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
               <span className="field-label">Tipo de cliente</span>
               <select className="select" value={buyerMode} onChange={(event) => {
                 setBuyerMode(event.target.value as BuyerMode);
+                setCustomerId('');
+                setBuyerName('');
+                setBuyerPhone('');
+                setRecipientName('');
+                setRecipientPhone('');
+                setDeliveryAddress('');
+                setDeliveryCity('');
+                setDeliveryNeighborhood('');
                 setError(undefined);
               }}>
                 <option value="OCCASIONAL">Cliente ocasional</option>
@@ -199,11 +222,27 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
             {buyerMode === 'REGISTERED' ? (
               <>
                 <Input label="Buscar cliente" name="order-customer-search" value={customerSearch}
-                  onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Nombre o teléfono" />
+                  onChange={(event) => {
+                    setCustomerSearch(event.target.value);
+                    setCustomerId('');
+                  }} placeholder="Nombre o teléfono" />
                 <label className="field order-field-wide">
-                  <span className="field-label">Cliente registrado</span>
-                  <select className="select" value={customerId} onChange={(event) => setCustomerId(event.target.value)}>
-                    <option value="">Selecciona un cliente activo</option>
+                  <span className="field-label">Coincidencias</span>
+                  <select className="select" value={customerId} onChange={(event) => {
+                    const nextId = event.target.value;
+                    setCustomerId(nextId);
+                    const selected = customers.find((customer) => customer.id === nextId);
+                    if (selected) {
+                      setBuyerName(selected.name);
+                      setBuyerPhone(selected.phoneDisplay);
+                      setRecipientName(selected.name);
+                      setRecipientPhone(selected.phoneDisplay);
+                      setDeliveryAddress(selected.address ?? '');
+                      setDeliveryCity(selected.city ?? '');
+                      setDeliveryNeighborhood(selected.neighborhood ?? '');
+                    }
+                  }}>
+                    <option value="">Selecciona una coincidencia</option>
                     {customers.map((customer) => (
                       <option key={customer.id} value={customer.id}>{customer.name} · {customer.phoneDisplay}</option>
                     ))}
@@ -244,11 +283,12 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
                   value={recipientName} onChange={(event) => setRecipientName(event.target.value)} />
                 <Input label="Teléfono de quien recibe (opcional)" name="order-recipient-phone" type="tel" maxLength={40}
                   value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} />
-                <div className="field order-field-wide">
-                  <label className="field-label" htmlFor="order-delivery-address">Dirección de entrega</label>
-                  <textarea id="order-delivery-address" className="textarea" maxLength={1000} rows={2}
-                    value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} />
-                </div>
+                <Input label="Ciudad" name="order-delivery-city" maxLength={160}
+                  value={deliveryCity} onChange={(event) => setDeliveryCity(event.target.value)} />
+                <Input label="Barrio" name="order-delivery-neighborhood" maxLength={160}
+                  value={deliveryNeighborhood} onChange={(event) => setDeliveryNeighborhood(event.target.value)} />
+                <Input label="Dirección de entrega" name="order-delivery-address" maxLength={160}
+                  value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} />                  
               </>
             )}
             <div className="field order-field-wide">
@@ -310,11 +350,11 @@ export function OrderFormDialog({ saving, onClose, onSave }: OrderFormDialogProp
           </div>
         </section>
 
-        <footer className="dialog-actions">
+        <footer className="order-form-actions">
           <Button type="button" variant="quiet" disabled={saving} onClick={onClose}>Cancelar</Button>
           <Button type="submit" disabled={saving}>{saving ? 'Guardando…' : 'Crear pedido'}</Button>
         </footer>
       </form>
-    </Dialog>
+    </section>
   );
 }

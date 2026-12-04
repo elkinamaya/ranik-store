@@ -62,7 +62,7 @@ class CustomerApiIntegrationTest {
     void customerApiValidatesPersistsSearchesPaginatesAndProtectsSoftStatus() throws Exception {
         assertThat(context.getBean(Flyway.class).info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
         assertUnauthorized(request("GET", "/api/customers", null, null));
         assertUnauthorized(request("POST", "/api/customers", customerBody("Sin sesión", "+57 300 123 4567"), null));
 
@@ -94,13 +94,17 @@ class CustomerApiIntegrationTest {
 
         String update = """
                 {"name":"Ana María Pérez","phone":"+57 301 111 2233",
-                 "email":"ana@example.com","notes":"Prefiere contacto\\npor WhatsApp"}
+                 "email":"ana@example.com","notes":"Prefiere contacto\\npor WhatsApp",
+                 "address":"Carrera 1 # 2-3","city":"Medellín","neighborhood":"El Poblado"}
                 """;
         JsonNode updated = json.readTree(request("PUT", "/api/customers/" + firstId, update, TOKEN).body());
         assertThat(updated.get("name").asText()).isEqualTo("Ana María Pérez");
         assertThat(updated.get("phoneDisplay").asText()).isEqualTo("+57 301 111 2233");
         assertThat(updated.get("email").asText()).isEqualTo("ana@example.com");
         assertThat(updated.get("notes").asText()).isEqualTo("Prefiere contacto\npor WhatsApp");
+        assertThat(updated.get("address").asText()).isEqualTo("Carrera 1 # 2-3");
+        assertThat(updated.get("city").asText()).isEqualTo("Medellín");
+        assertThat(updated.get("neighborhood").asText()).isEqualTo("El Poblado");
         JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
         assertThat(jdbc.queryForObject(
                 "SELECT phone_normalized FROM customer WHERE id = ?", String.class, firstId))
@@ -144,7 +148,8 @@ class CustomerApiIntegrationTest {
 
     private String customerBody(String name, String phone) {
         return "{\"name\":\"" + name + "\",\"phone\":\"" + phone
-                + "\",\"email\":null,\"notes\":null}";
+                + "\",\"email\":null,\"notes\":null,"
+                + "\"address\":null,\"city\":null,\"neighborhood\":null}";
     }
 
     private HttpResponse<String> request(String method, String path, String body, String token) throws Exception {

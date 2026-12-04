@@ -11,6 +11,7 @@ import { InventoryDetailPage } from './features/inventory/InventoryDetailPage';
 import { CustomersPage } from './features/customers/CustomersPage';
 import { CustomerDetailPage } from './features/customers/CustomerDetailPage';
 import { OrdersPage } from './features/orders/OrdersPage';
+import { NewOrderPage } from './features/orders/NewOrderPage';
 import { OrderDetailPage } from './features/orders/OrderDetailPage';
 import { StoreSettingsPage } from './features/store-config/StoreSettingsPage';
 
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="customers" element={<CustomersPage />} />
         <Route path="customers/:customerId" element={<CustomerDetailPage />} />
         <Route path="orders" element={<OrdersPage />} />
+        <Route path="orders/new" element={<NewOrderPage />} />
         <Route path="orders/:orderId" element={<OrderDetailPage />} />
         <Route path="settings/store" element={<StoreSettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

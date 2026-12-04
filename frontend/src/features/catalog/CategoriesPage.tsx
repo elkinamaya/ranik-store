@@ -14,6 +14,7 @@ import { categoryService } from './categoryService';
 import type { Category, CategoryInput, CategoryStatusFilter } from './categoryTypes';
 
 type CategoryDialog = { mode: 'create' } | { mode: 'edit'; category: Category } | { mode: 'status'; category: Category };
+const PAGE_SIZES = [10, 20, 50, 100];
 
 const statusOptions = [
   { value: 'ALL', label: 'Todos los estados' },
@@ -23,7 +24,7 @@ const statusOptions = [
 
 function readableError(error: unknown): string {
   if (error instanceof ApiError) return error.message;
-  return 'No fue posible cargar las categorías. Intenta de nuevo.';
+  return 'No fue posible cargar los tipos de café. Intenta de nuevo.';
 }
 
 function formatDate(value: string): string {
@@ -38,6 +39,8 @@ export function CategoriesPage() {
   const [loadError, setLoadError] = useState<string>();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<CategoryStatusFilter>('ALL');
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(20);
   const [dialog, setDialog] = useState<CategoryDialog | null>(null);
   const [saving, setSaving] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
@@ -69,6 +72,12 @@ export function CategoriesPage() {
       return matchesName && matchesStatus;
     });
   }, [categories, query, statusFilter]);
+  const totalPages = Math.ceil(filteredCategories.length / size);
+  const visibleCategories = filteredCategories.slice(page * size, (page + 1) * size);
+
+  useEffect(() => {
+    if (page >= totalPages && page !== 0) setPage(Math.max(0, totalPages - 1));
+  }, [page, totalPages]);
 
   async function saveCategory(value: CategoryInput) {
     if (!dialog || dialog.mode === 'status') return;
@@ -76,7 +85,7 @@ export function CategoriesPage() {
     try {
       if (dialog.mode === 'create') {
         await categoryService.create(value);
-        setToast('Categoría creada correctamente.');
+        setToast('Tipo de Café creado correctamente.');
       } else {
         await categoryService.update(dialog.category.id, value);
         setToast('Cambios guardados correctamente.');
@@ -95,7 +104,7 @@ export function CategoriesPage() {
     }
     try {
       await categoryService.setActive(category.id, true);
-      setToast('Categoría activada.');
+      setToast('Tipo de Café activado.');
       await loadCategories();
     } catch (error) {
       setLoadError(readableError(error));
@@ -117,25 +126,25 @@ export function CategoriesPage() {
   return (
     <div className="categories-page">
       <CatalogTabs />
-      <section className="categories-toolbar" aria-label="Buscar y filtrar categorías">
+      <section className="categories-toolbar" aria-label="Buscar y filtrar tipos de café">
         <Input
           label="Buscar"
           name="category-search"
           type="search"
           placeholder="Buscar por nombre…"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => { setQuery(event.target.value); setPage(0); }}
         />
         <Select
           label="Estado"
           name="category-status-filter"
           options={statusOptions}
           value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value as CategoryStatusFilter)}
+          onChange={(event) => { setStatusFilter(event.target.value as CategoryStatusFilter); setPage(0); }}
         />
         <div className="categories-toolbar-action">
           <Button type="button" onClick={() => setDialog({ mode: 'create' })}>
-            <span className="button-plus" aria-hidden="true">+</span> Nueva categoría
+            <span className="button-plus" aria-hidden="true">+</span> Nuevo Tipo de Café
           </Button>
         </div>
       </section>
@@ -147,16 +156,16 @@ export function CategoriesPage() {
       )}
 
       {!loadError && <p className="results-count" aria-live="polite">
-        {loading ? 'Cargando categorías…' : `Mostrando ${filteredCategories.length} de ${categories.length} categorías`}
+        {loading ? 'Cargando tipos de café…' : `Mostrando ${visibleCategories.length} de ${filteredCategories.length} tipos de café`}
       </p>}
 
       <Card className="categories-card">
         {loading ? (
-          <LoadingState title="Cargando categorías" description="Consultando los datos locales…" className="categories-feedback" />
+          <LoadingState title="Cargando tipos de café" description="Consultando los datos locales…" className="categories-feedback" />
         ) : loadError && categories.length === 0 ? (
           <EmptyState title="No se pudo consultar el listado" description="Comprueba la conexión local e inténtalo de nuevo." className="categories-feedback" />
         ) : categories.length === 0 ? (
-          <EmptyState title="Aún no hay categorías" description="Crea la primera para comenzar a organizar el catálogo." className="categories-feedback" />
+          <EmptyState title="Aún no hay tipos de café" description="Crea el primero para comenzar a organizar el catálogo." className="categories-feedback" />
         ) : filteredCategories.length === 0 ? (
           <EmptyState title="No encontramos coincidencias" description="Prueba con otro nombre o cambia el filtro de estado." className="categories-feedback" />
         ) : (
@@ -170,7 +179,7 @@ export function CategoriesPage() {
                 <th scope="col" className="actions-heading">Acciones</th>
               </tr></thead>
               <tbody>
-                {filteredCategories.map((category) => (
+                {visibleCategories.map((category) => (
                   <tr key={category.id}>
                     <td className="category-name-cell">{category.name}</td>
                     <td className="category-description-cell">{category.description?.trim() || '—'}</td>
@@ -195,7 +204,25 @@ export function CategoriesPage() {
         )}
       </Card>
 
-      <p className="category-footnote">Desactivar una categoría no cambia automáticamente el estado de sus productos.</p>
+      <footer className="products-pagination" aria-label="Paginación de tipos de café">
+        <label className="page-size-control">
+          <span>Filas por página</span>
+          <select value={size} onChange={(event) => { setSize(Number(event.target.value)); setPage(0); }}>
+            {PAGE_SIZES.map((pageSize) => <option key={pageSize} value={pageSize}>{pageSize}</option>)}
+          </select>
+        </label>
+        <div className="pagination-controls">
+          <span>{totalPages === 0 ? 'No hay páginas' : `Página ${page + 1} de ${totalPages}`}</span>
+          <Button type="button" variant="secondary" disabled={loading || page <= 0}
+            aria-label="Página anterior" title="Página anterior"
+            onClick={() => setPage((current) => Math.max(0, current - 1))}>←</Button>
+          <Button type="button" variant="secondary" disabled={loading || totalPages === 0 || page >= totalPages - 1}
+            aria-label="Página siguiente" title="Página siguiente"
+            onClick={() => setPage((current) => current + 1)}>→</Button>
+        </div>
+      </footer>
+
+      <p className="category-footnote">Desactivar un Tipo de Café no cambia automáticamente el estado de sus productos.</p>
 
       {dialog?.mode !== 'status' && dialog && (
         <CategoryFormDialog
@@ -209,17 +236,17 @@ export function CategoriesPage() {
 
       {dialog?.mode === 'status' && (
         <Dialog
-          title="Desactivar categoría"
+          title="Desactivar Tipo de Café"
           description={`¿Quieres desactivar “${dialog.category.name}”?`}
           onClose={changingStatus ? () => undefined : () => setDialog(null)}
           size="small"
         >
           <div className="confirm-dialog-content">
-            <p>La categoría dejará de estar activa. Los productos asociados no cambiarán de estado automáticamente.</p>
+            <p>El Tipo de Café dejará de estar activo. Los productos asociados no cambiarán de estado automáticamente.</p>
             <div className="dialog-actions">
               <Button type="button" variant="quiet" disabled={changingStatus} onClick={() => setDialog(null)}>Cancelar</Button>
               <Button type="button" variant="danger" disabled={changingStatus} onClick={() => void deactivateCategory()}>
-                {changingStatus ? 'Desactivando…' : 'Desactivar categoría'}
+                {changingStatus ? 'Desactivando…' : 'Desactivar Tipo de Café'}
               </Button>
             </div>
           </div>
@@ -236,7 +263,7 @@ export function CategoriesPage() {
     try {
       await categoryService.setActive(dialog.category.id, false);
       setDialog(null);
-      setToast('Categoría desactivada.');
+      setToast('Tipo de Café desactivado.');
       await loadCategories();
     } catch (error) {
       setLoadError(readableError(error));

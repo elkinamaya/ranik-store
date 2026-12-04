@@ -5,7 +5,7 @@ export interface BackupHistoryEntry {
   operation: 'LOCAL' | 'EXPORT' | 'RESTORE';
   triggerType: 'AUTOMATIC' | 'MANUAL';
   status: 'IN_PROGRESS' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
-  path: string;
+  path: string | null;
   encrypted: boolean;
   checksum: string | null;
   schemaVersion: string;

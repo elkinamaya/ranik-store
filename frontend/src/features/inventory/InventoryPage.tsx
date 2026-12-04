@@ -203,7 +203,7 @@ export function InventoryPage() {
                       <td>
                         <div className="row-actions">
                           <Button type="button" variant="secondary" onClick={() => setMovementVariant(item)}>
-                            Registrar entrada
+                            Agregar unidades
                           </Button>
                           <Link
                             className="button button-quiet"
@@ -230,14 +230,14 @@ export function InventoryPage() {
           </select>
         </label>
         <div className="pagination-controls">
-          <span>{totalPages === 0 ? 'Sin páginas' : `Página ${page + 1} de ${totalPages}`}</span>
+          <span>{totalPages === 0 ? 'No hay páginas' : `Página ${page + 1} de ${totalPages}`}</span>
           <Button type="button" variant="secondary" disabled={loading || page <= 0}
             onClick={() => setPage((current) => Math.max(0, current - 1))}>
-            Anterior
+            <span aria-label="Página anterior" title="Página anterior">←</span>
           </Button>
           <Button type="button" variant="secondary" disabled={loading || totalPages === 0 || inventoryPage?.last}
             onClick={() => setPage((current) => current + 1)}>
-            Siguiente
+            <span aria-label="Página siguiente" title="Página siguiente">→</span>
           </Button>
         </div>
       </footer>

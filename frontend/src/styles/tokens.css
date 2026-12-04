@@ -1,7 +1,7 @@
 :root {
   font-family: Inter, "Segoe UI", Arial, sans-serif;
-  color: #302820;
-  background: #faf8f4;
+  color: #47423F;
+  background: #FFF5E8;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 
@@ -10,20 +10,26 @@
   --type-secondary: 13px;
   --type-body: 14px;
 
-  --color-espresso: #493326;
-  --color-roast: #76513b;
-  --color-beige: #e9ddc9;
-  --color-cream: #f7f3ec;
-  --color-canvas: #faf8f4;
-  --color-ivory: #fffefa;
-  --color-ink: #302820;
-  --color-muted: #81776d;
-  --color-border: #e8e1d8;
-  --color-caramel: #a47148;
-  --color-caramel-dark: #80512f;
+  --color-espresso: #39332D;
+  --color-roast: #9D6D5B;
+  --color-beige: #eadcc9;
+  --color-cream: #FFF5E8;
+  --color-canvas: #FFF5E8;
+  --color-ivory: #fffaf3;
+  --color-ink: #47423F;
+  --color-muted: #716960;
+  --color-border: #ded4c8;
+  --color-caramel: #9D6D5B;
+  --color-caramel-dark: #39332D;
+  --color-accent: #FF9F47;
   --color-success: #42654b;
   --color-danger: #984c3b;
   --color-warning: #8a6224;
+  --color-sidebar-background: var(--color-espresso);
+  --color-sidebar-surface: var(--color-ink);
+  --color-sidebar-text: var(--color-cream);
+  --color-sidebar-muted: rgb(255 245 232 / 68%);
+  --color-sidebar-divider: rgb(255 245 232 / 16%);
   --shadow-soft: 0 16px 40px rgb(73 51 38 / 7%);
   --radius-sm: 10px;
   --radius-md: 16px;

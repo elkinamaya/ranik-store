@@ -4,6 +4,9 @@ export interface Customer {
   phoneDisplay: string;
   email: string | null;
   notes: string | null;
+  address: string | null;
+  city: string | null;
+  neighborhood: string | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -14,6 +17,9 @@ export interface CustomerInput {
   phone: string;
   email: string | null;
   notes: string | null;
+  address: string | null;
+  city: string | null;
+  neighborhood: string | null;
 }
 
 export interface CustomerPage {

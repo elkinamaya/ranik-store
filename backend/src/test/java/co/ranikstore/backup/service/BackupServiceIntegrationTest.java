@@ -135,9 +135,48 @@ class BackupServiceIntegrationTest {
             try (InputStream input = Files.newInputStream(damagedFile)) {
                 service.saveImportedArchive(importId, input);
             }
+
             assertThatThrownBy(() -> service.prepareRestore(importId, PASSWORD, "damaged.rse"))
                     .isInstanceOf(BackupException.class)
                     .hasMessageContaining("contraseña es incorrecta o el archivo fue alterado");
+        }
+    }
+
+    @Test
+    void preparesLocalRestoreFromSuccessfulHistoryAndRejectsMissingOrDamagedCopies() throws Exception {
+        Path database = temporaryDirectory.resolve("ranik-store.db");
+        Path media = temporaryDirectory.resolve("store-media");
+        Path backupRoot = temporaryDirectory.resolve("backups");
+        try (ConfigurableApplicationContext context = startApplication(database, media, backupRoot)) {
+            BackupService service = context.getBean(BackupService.class);
+            BackupHistoryRepository history = context.getBean(BackupHistoryRepository.class);
+
+            BackupHistoryResponse local = service.createManualLocalBackup();
+            PreparedBackupResponse prepared = service.prepareLocalRestore(local.id());
+            assertThat(prepared.safetyBackupCreated()).isTrue();
+            assertThat(prepared.schemaVersion()).isNotBlank();
+            assertThat(history.findById(prepared.operationId())).isPresent();
+
+            history.deleteById(local.id());
+            assertThatThrownBy(() -> service.prepareLocalRestore(local.id()))
+                    .isInstanceOf(BackupException.class)
+                    .hasMessageContaining("No se encontró");
+
+            BackupHistory damaged = new BackupHistory(
+                    UUID.randomUUID().toString(),
+                    BackupOperation.LOCAL,
+                    BackupTriggerType.MANUAL,
+                    BackupStatus.SUCCESS,
+                    backupRoot.resolve("local").resolve("damaged.ranikbackup").toString(),
+                    false,
+                    "11",
+                    Instant.now());
+            damaged.complete(BackupStatus.SUCCESS, "0".repeat(64), null, Instant.now());
+            Files.writeString(Path.of(damaged.getPath()), "not a zip backup");
+            history.saveAndFlush(damaged);
+            assertThatThrownBy(() -> service.prepareLocalRestore(damaged.getId()))
+                    .isInstanceOf(BackupException.class)
+                    .hasMessageContaining("dañado");
         }
     }
 

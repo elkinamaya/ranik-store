@@ -115,7 +115,9 @@ export function CustomerDetailPage() {
               <div><dt>Nombre</dt><dd>{customer.name}</dd></div>
               <div><dt>Teléfono / WhatsApp</dt><dd>{customer.phoneDisplay}</dd></div>
               <div><dt>Correo electrónico</dt><dd>{customer.email?.trim() || '—'}</dd></div>
-              <div className="product-detail-wide"><dt>Notas</dt><dd>{customer.notes?.trim() || '—'}</dd></div>
+              <div className="product-detail-wide"><dt>Dirección habitual</dt><dd>{customer.address?.trim() || '—'}</dd></div>
+              <div><dt>Ciudad</dt><dd>{customer.city?.trim() || '—'}</dd></div>
+              <div><dt>Barrio</dt><dd>{customer.neighborhood?.trim() || '—'}</dd></div>
               <div><dt>Registrado</dt><dd>{formatDate(customer.createdAt)}</dd></div>
               <div><dt>Última actualización</dt><dd>{formatDate(customer.updatedAt)}</dd></div>
             </dl>

@@ -15,14 +15,13 @@ export function TopBar() {
   const isDashboard = pathname === '/';
   const isReports = pathname.startsWith('/reports');
   const isSettings = pathname.startsWith('/settings');
-  const isCatalog = isProducts || isCategories;
+  const isNewOrder = pathname === '/orders/new';
 
   return (
     <header className="topbar">
       <PageHeader
-        section={isCatalog ? 'CATÁLOGO' : isInventory ? 'INVENTARIO' : isCustomers ? 'CLIENTES' : isOrders ? 'PEDIDOS' : isReports ? 'REPORTES' : isSettings ? 'CONFIGURACIÓN' : isDashboard ? 'DASHBOARD' : 'INICIO'}
-        title={isDashboard ? 'Resumen de la tienda' : isReports ? 'Reportes' : isSettings ? 'Perfil del negocio' : isOrderDetail ? 'Detalle del pedido' : isOrders ? 'Pedidos' : isCustomerDetail ? 'Detalle del cliente' : isCustomers ? 'Clientes' : isInventoryDetail ? 'Detalle de inventario' : isInventory ? 'Inventario' : isVariants ? 'Variantes comerciales' : isProducts ? 'Productos' : isCategories ? 'Categorías' : 'Inicio'}
-        description={isDashboard ? 'Ventas, recaudos, saldos pendientes e inventario.' : isReports ? 'Consulta y exporta información operativa de la tienda.' : isSettings ? 'Actualiza los datos comerciales que aparecen en la operación local.' : isOrderDetail ? 'Consulta el pedido y gestiona su preparación y entrega.' : isOrders ? 'Registra pedidos y sigue su ciclo de vida.' : isCustomerDetail ? 'Consulta los datos de contacto y el estado del cliente.' : isCustomers ? 'Administra los datos de contacto de tus clientes.' : isInventoryDetail ? 'Consulta el saldo físico y el historial de movimientos de una variante.' : isInventory ? 'Consulta existencias y registra movimientos de inventario.' : isVariants ? 'Gestiona las presentaciones de cada producto base.' : isProducts ? 'Administra los cafés de tu catálogo.' : isCategories ? 'Organiza las categorías de tus cafés.' : 'Tu espacio de trabajo para Ranik Store.'}
+        title={isDashboard ? 'Tu gestión' : isReports ? 'Dashboard' : isSettings ? 'Perfil del negocio' : isNewOrder ? 'Agregar Pedido' : isOrderDetail ? 'Detalle del pedido' : isOrders ? 'Historial de Pedidos' : isCustomerDetail ? 'Detalle del cliente' : isCustomers ? 'Clientes' : isInventoryDetail ? 'Detalle de inventario' : isInventory ? 'Inventario' : isVariants ? 'Variantes comerciales' : isProducts ? 'Gestión de Productos' : isCategories ? 'Tipo de Café' : 'Inicio'}
+        description={isDashboard ? 'Ventas, recaudos, saldos pendientes e inventario.' : isReports ? 'Consulta y exporta información operativa de la tienda.' : isSettings ? 'Actualiza los datos comerciales que aparecen en la operación local.' : isNewOrder ? 'Registra un pedido y sus datos de entrega.' : isOrderDetail ? 'Consulta el pedido y gestiona su preparación y entrega.' : isOrders ? 'Consulta pedidos y sigue su ciclo de vida.' : isCustomerDetail ? 'Consulta los datos de contacto y el estado del cliente.' : isCustomers ? 'Administra los datos de contacto de tus clientes.' : isInventoryDetail ? 'Consulta el saldo físico y el historial de movimientos de una variante.' : isInventory ? 'Consulta existencias y registra movimientos de inventario.' : isVariants ? 'Gestiona las presentaciones de cada producto base.' : isProducts ? 'Administra los tipos de café, productos y variantes.' : isCategories ? 'Organiza los tipos de café del catálogo.' : 'Tu espacio de trabajo para Ranik Store.'}
       />
       <div className="topbar-context" aria-hidden="true">
         <span className="topbar-context-line" />

@@ -92,6 +92,8 @@ export interface OrderDetail extends OrderSummary {
   recipientNameSnapshot: string | null;
   recipientPhoneSnapshot: string | null;
   deliveryAddressSnapshot: string | null;
+  deliveryCitySnapshot: string | null;
+  deliveryNeighborhoodSnapshot: string | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -147,6 +149,8 @@ export interface OrderInput {
   recipientName: string | null;
   recipientPhone: string | null;
   deliveryAddress: string | null;
+  deliveryCity: string | null;
+  deliveryNeighborhood: string | null;
   notes: string | null;
   items: Array<{ variantId: string; quantity: number }>;
 }

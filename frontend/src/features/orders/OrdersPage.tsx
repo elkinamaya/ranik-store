@@ -8,9 +8,8 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/ui/Feedba
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Toast } from '../../components/ui/Toast';
-import { OrderFormDialog } from './OrderFormDialog';
 import { orderService } from './orderService';
-import type { OrderInput, OrderStatus, OrderSummary, Page } from './orderTypes';
+import type { OrderStatus, OrderSummary, Page } from './orderTypes';
 
 const PAGE_SIZES = [10, 20, 50, 100];
 const statusOptions = [
@@ -69,8 +68,6 @@ export function OrdersPage() {
       : 'ALL');
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(20);
-  const [creating, setCreating] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string>();
   const requestSequence = useRef(0);
 
@@ -108,19 +105,6 @@ export function OrdersPage() {
     return () => { requestSequence.current += 1; };
   }, [loadOrders]);
 
-  async function createOrder(input: OrderInput) {
-    setSaving(true);
-    try {
-      await orderService.create(input);
-      setCreating(false);
-      setToast('Pedido creado correctamente.');
-      setPage(0);
-      await loadOrders();
-    } finally {
-      setSaving(false);
-    }
-  }
-
   const rows = ordersPage?.content ?? [];
   const totalPages = ordersPage?.totalPages ?? 0;
   const totalElements = ordersPage?.totalElements ?? 0;
@@ -138,11 +122,6 @@ export function OrdersPage() {
             setSearchParams(nextStatus === 'ALL' ? {} : { status: nextStatus }, { replace: true });
             setPage(0);
           }} />
-        <div className="orders-toolbar-action">
-          <Button type="button" onClick={() => setCreating(true)}>
-            <span className="button-plus" aria-hidden="true">+</span> Nuevo pedido
-          </Button>
-        </div>
       </section>
 
       <p className="products-count" aria-live="polite">
@@ -167,7 +146,7 @@ export function OrdersPage() {
               <thead><tr>
                 <th scope="col">Pedido</th><th scope="col">Cliente</th><th scope="col">Estado</th>
                 <th scope="col">Entrega</th><th scope="col">Fecha</th><th scope="col">Total</th>
-                <th scope="col" className="actions-heading">Detalle</th>
+                <th scope="col" className="actions-heading">Acciones</th>
               </tr></thead>
               <tbody>
                 {rows.map((order) => (
@@ -179,7 +158,7 @@ export function OrdersPage() {
                     <td>{dateFormat.format(new Date(order.placedAt))}</td>
                     <td className="order-money">{currency.format(order.totalCop)}</td>
                     <td><div className="row-actions">
-                      <Link className="button button-quiet" to={`/orders/${encodeURIComponent(order.id)}`}>Ver pedido</Link>
+                      <Link className="button button-quiet" to={`/orders/${encodeURIComponent(order.id)}`}>Ver detalle pedido</Link>
                     </div></td>
                   </tr>
                 ))}
@@ -197,15 +176,16 @@ export function OrdersPage() {
           </select>
         </label>
         <div className="pagination-controls">
-          <span>{totalPages === 0 ? 'Sin páginas' : `Página ${page + 1} de ${totalPages}`}</span>
+          <span>{totalPages === 0 ? 'No hay páginas' : `Página ${page + 1} de ${totalPages}`}</span>
           <Button type="button" variant="secondary" disabled={loading || page <= 0}
-            onClick={() => setPage((current) => Math.max(0, current - 1))}>Anterior</Button>
+            aria-label="Página anterior" title="Página anterior"
+            onClick={() => setPage((current) => Math.max(0, current - 1))}>←</Button>
           <Button type="button" variant="secondary" disabled={loading || totalPages === 0 || ordersPage?.last}
-            onClick={() => setPage((current) => current + 1)}>Siguiente</Button>
+            aria-label="Página siguiente" title="Página siguiente"
+            onClick={() => setPage((current) => current + 1)}>→</Button>
         </div>
       </footer>
 
-      {creating && <OrderFormDialog saving={saving} onClose={() => setCreating(false)} onSave={createOrder} />}
       {toast && <Toast message={toast} onDismiss={() => setToast(undefined)} />}
     </div>
   );

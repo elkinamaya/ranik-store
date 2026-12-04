@@ -175,7 +175,7 @@ export function CustomersPage() {
         />
         <div className="customers-toolbar-action">
           <Button type="button" onClick={() => setDialog({ mode: 'create' })}>
-            <span className="button-plus" aria-hidden="true">+</span> Nuevo cliente
+            <span className="button-plus" aria-hidden="true">+</span> Agregar cliente
           </Button>
         </div>
       </section>
@@ -250,11 +250,13 @@ export function CustomersPage() {
           </select>
         </label>
         <div className="pagination-controls">
-          <span>{totalPages === 0 ? 'Sin páginas' : `Página ${page + 1} de ${totalPages}`}</span>
+          <span>{totalPages === 0 ? 'No hay páginas' : `Página ${page + 1} de ${totalPages}`}</span>
           <Button type="button" variant="secondary" disabled={loading || page <= 0}
-            onClick={() => setPage((current) => Math.max(0, current - 1))}>Anterior</Button>
+            aria-label="Página anterior" title="Página anterior"
+            onClick={() => setPage((current) => Math.max(0, current - 1))}>←</Button>
           <Button type="button" variant="secondary" disabled={loading || totalPages === 0 || customerPage?.last}
-            onClick={() => setPage((current) => current + 1)}>Siguiente</Button>
+            aria-label="Página siguiente" title="Página siguiente"
+            onClick={() => setPage((current) => current + 1)}>→</Button>
         </div>
       </footer>
 

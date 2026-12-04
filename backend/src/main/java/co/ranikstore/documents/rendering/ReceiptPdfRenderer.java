@@ -63,6 +63,8 @@ public class ReceiptPdfRenderer {
                 page.field("Destinatario", order.recipientNameSnapshot());
                 page.field("Teléfono de entrega", order.recipientPhoneSnapshot());
                 page.field("Dirección", order.deliveryAddressSnapshot());
+                page.optionalField("Ciudad", order.deliveryCitySnapshot());
+                page.optionalField("Barrio", order.deliveryNeighborhoodSnapshot());
             }
 
             page.section("Productos");
@@ -148,6 +150,8 @@ public class ReceiptPdfRenderer {
                 page.field("Destinatario", order.recipientNameSnapshot());
                 page.field("Teléfono de entrega", order.recipientPhoneSnapshot());
                 page.field("Dirección", order.deliveryAddressSnapshot());
+                page.optionalField("Ciudad", order.deliveryCitySnapshot());
+                page.optionalField("Barrio", order.deliveryNeighborhoodSnapshot());
                 page.optionalField("Transportadora", shipment.carrierName());
                 page.optionalField("Número de guía", shipment.trackingNumber());
             } else if (shipment.pickedUpBy() != null) {

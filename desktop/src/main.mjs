@@ -2,11 +2,15 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream, existsSync, mkdirSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  classifyAutomaticBackupTaskError,
+  registerAutomaticBackupTask as registerWindowsAutomaticBackupTask,
+} from './automatic-backup-task.mjs';
 
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(sourceDirectory, '../..');
@@ -55,6 +59,10 @@ let allowQuit = false;
 let shutdownPromise;
 let backendStderr = '';
 let smokeBackupPath;
+let automaticBackupTaskStatus = {
+  state: 'PENDING',
+  message: 'La programación de la copia automática está pendiente.',
+};
 
 function printSmokeResult(name, value) {
   if (isSmokeTest) process.stdout.write(`${name}=${value}\n`);
@@ -302,6 +310,41 @@ async function removeIfExists(target) {
   await rm(target, { recursive: true, force: true });
 }
 
+function restoreUserMessage(error, stage) {
+  const text = error instanceof Error ? error.message : String(error);
+  const normalized = text.toLocaleLowerCase('es');
+  if (/contraseña.*incorrecta|contraseña es incorrecta|incorrecta o el archivo fue alterado/.test(normalized)) {
+    return 'No se pudo abrir la copia de seguridad. Verifica la contraseña e inténtalo nuevamente.';
+  }
+  if (/no se encontró el archivo|archivo seleccionado|no existe|enoent/.test(normalized)
+      && /backup|copia|archivo|enoent/.test(normalized)) {
+    return 'No se encontró el archivo de respaldo seleccionado. Verifica que siga disponible.';
+  }
+  if (/válida|dañad|alterad|completa|inválid|no es compatible/.test(normalized)) {
+    return 'La copia de seguridad no es válida o está dañada. No se realizaron cambios en tus datos.';
+  }
+  if (stage === 'PREPARE') {
+    return 'No fue posible preparar la restauración. Tus datos actuales no se han modificado.';
+  }
+  return 'No se pudo completar la restauración. La aplicación intentó conservar o recuperar los datos anteriores. Consulta el registro de diagnóstico si el problema continúa.';
+}
+
+async function logRestoreDiagnostic(operation, error, recoveryError) {
+  const technical = error instanceof Error ? error.stack ?? error.message : String(error);
+  const recovery = recoveryError instanceof Error
+    ? `\nRecuperación: ${recoveryError.stack ?? recoveryError.message}`
+    : '';
+  try {
+    await appendFile(
+      path.join(applicationDataDirectory(), 'diagnostics.log'),
+      `${new Date().toISOString()} [RESTORE:${operation}] ${technical}${recovery}\n`,
+      'utf8',
+    );
+  } catch {
+    // El diagnóstico no debe reemplazar el error comprensible de la restauración.
+  }
+}
+
 function restoreTransactionDirectory(id) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) {
     throw new Error('El identificador de restauración no es válido.');
@@ -310,6 +353,7 @@ function restoreTransactionDirectory(id) {
 }
 
 async function writeRestoreJournal(directory, journal) {
+  await mkdir(directory, { recursive: true });
   const temporary = path.join(directory, 'journal.json.partial');
   await writeFile(temporary, JSON.stringify(journal), { flag: 'w' });
   await rename(temporary, path.join(directory, 'journal.json'));
@@ -376,7 +420,7 @@ async function swapRestoredFiles(id) {
   if (!existsSync(stagedDatabase) || !existsSync(stagedMedia)) {
     throw new Error('La copia preparada no contiene la base de datos o los archivos necesarios.');
   }
-  await mkdir(transaction, { recursive: false });
+  await mkdir(transaction, { recursive: true });
   const journal = {
     id,
     status: 'PREPARING',
@@ -433,21 +477,19 @@ async function recoverInterruptedRestores() {
   }
 }
 
-function escapeXml(value) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;');
-}
-
-function quoteTaskArgument(value) {
-  return `"${value.replaceAll('"', '\\"')}"`;
-}
-
 async function registerAutomaticBackupTask() {
-  if (process.platform !== 'win32' || isSmokeTest) return;
+  if (process.platform !== 'win32') {
+    return {
+      state: 'PENDING',
+      message: 'La programación diaria solo está disponible en Windows.',
+    };
+  }
+  if (isSmokeTest) {
+    return {
+      state: 'PENDING',
+      message: 'La programación se omitió durante las pruebas automatizadas.',
+    };
+  }
   const taskUser = process.env.USERDOMAIN && process.env.USERNAME
     ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
     : process.env.USERNAME;
@@ -455,55 +497,40 @@ async function registerAutomaticBackupTask() {
 
   const java = javaExecutable();
   const jar = backendJar();
-  const springArguments = [
-    '-jar',
-    quoteTaskArgument(jar),
-    '--ranik.maintenance-backup',
-    quoteTaskArgument(`--spring.datasource.url=${databaseUrl()}`),
-    quoteTaskArgument(`--spring.datasource.driver-class-name=org.sqlite.JDBC`),
-    quoteTaskArgument(`--ranik.store-profile.media-directory=${path.join(applicationDataDirectory(), 'store-media')}`),
-    quoteTaskArgument(`--ranik.backup.directory=${backupsDirectory()}`),
-  ].join(' ');
-  const now = new Date();
-  const date = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('-');
+  const dataDirectory = applicationDataDirectory();
+  const database = databaseUrl();
+  const backupDirectory = backupsDirectory();
+  const diagnosticLog = path.join(dataDirectory, 'automatic-backup.log');
   const workingDirectory = app.isPackaged ? path.dirname(jar) : projectRoot;
-  const xml = `<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Crea y conserva las copias automáticas locales de Ranik Store.</Description></RegistrationInfo>
-  <Triggers><CalendarTrigger><StartBoundary>${date}T03:00:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>
-  <Principals><Principal id="Author"><UserId>${escapeXml(taskUser)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
-  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><StartWhenAvailable>true</StartWhenAvailable><Enabled>true</Enabled><Hidden>false</Hidden><ExecutionTimeLimit>PT1H</ExecutionTimeLimit></Settings>
-  <Actions Context="Author"><Exec><Command>${escapeXml(java)}</Command><Arguments>${escapeXml(springArguments)}</Arguments><WorkingDirectory>${escapeXml(workingDirectory)}</WorkingDirectory></Exec></Actions>
-</Task>`;
-  const xmlPath = path.join(applicationDataDirectory(), 'backup-task-registration.xml');
-  await writeFile(xmlPath, `\uFEFF${xml}`, 'utf16le');
+  await registerWindowsAutomaticBackupTask({
+    taskUser,
+    java,
+    jar,
+    databaseUrl: database,
+    mediaDirectory: path.join(dataDirectory, 'store-media'),
+    backupDirectory,
+    diagnosticLog,
+    workingDirectory,
+    applicationDataDirectory: dataDirectory,
+  });
+  return {
+    state: 'SCHEDULED',
+    message: 'La copia automática diaria quedó programada para esta cuenta de Windows.',
+  };
+}
+
+async function logAutomaticBackupTaskError(error, state) {
+  const technicalDetails = error instanceof Error ? error.stack ?? error.message : String(error);
+  const commandOutput = typeof error?.output === 'string' && error.output
+    ? `\nSalida del Programador de tareas:\n${error.output}\n`
+    : '';
+  const diagnostic = `${new Date().toISOString()} [${state}] No se pudo programar la copia automática.\n`
+    + `${technicalDetails}${commandOutput}\n`;
   try {
-    await new Promise((resolve, reject) => {
-      const process = spawn('schtasks.exe', [
-        '/Create',
-        '/TN',
-        'Ranik Store Automatic Backup',
-        '/XML',
-        xmlPath,
-        '/F',
-      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-      let output = '';
-      process.stdout.setEncoding('utf8');
-      process.stderr.setEncoding('utf8');
-      process.stdout.on('data', (chunk) => { output = (output + chunk).slice(-4000); });
-      process.stderr.on('data', (chunk) => { output = (output + chunk).slice(-4000); });
-      process.once('error', reject);
-      process.once('close', (code) => {
-        if (code === 0) resolve();
-        else reject(new Error(output.trim() || `schtasks.exe terminó con código ${code}.`));
-      });
-    });
-  } finally {
-    await unlink(xmlPath).catch(() => {});
+    await appendFile(path.join(applicationDataDirectory(), 'diagnostics.log'), diagnostic, 'utf8');
+  } catch (logError) {
+    const message = logError instanceof Error ? logError.message : String(logError);
+    process.stderr.write(`No se pudo guardar el diagnóstico de la tarea de copias: ${message}\n`);
   }
 }
 
@@ -566,6 +593,11 @@ function registerIpcHandlers() {
     } catch {
       return { ok: false, message: 'No se pudo contactar el servicio local.' };
     }
+  });
+
+  ipcMain.handle('ranik:automatic-backup-task-status', (event) => {
+    assertTrustedFrame(event);
+    return automaticBackupTaskStatus;
   });
 
   ipcMain.handle('ranik:select-store-logo', async (event) => {
@@ -758,13 +790,87 @@ function registerIpcHandlers() {
         }, 30000).catch(() => {});
       }
       if (recoveryError) {
+        await logRestoreDiagnostic('ENCRYPTED', error, recoveryError);
         throw new Error(
-          `La restauración falló y la recuperación automática no terminó: ${
-            recoveryError instanceof Error ? recoveryError.message : 'error desconocido'
-          }. No cierres la aplicación.`,
+          'No se pudo completar la restauración ni recuperar automáticamente los datos anteriores. '
+          + 'No cierres la aplicación y consulta el registro de diagnóstico.',
         );
       }
-      throw error;
+      const stage = prepared ? 'RESTORE' : 'PREPARE';
+      await logRestoreDiagnostic('ENCRYPTED', error, recoveryError);
+      throw new Error(restoreUserMessage(error, stage));
+    }
+  });
+
+  ipcMain.handle('ranik:restore-local-backup', async (event, operationId) => {
+    assertTrustedFrame(event);
+    if (typeof operationId !== 'string'
+        || !documentIdPattern.test(operationId)) {
+      throw new Error('La copia local seleccionada no es válida.');
+    }
+    let prepared;
+    let completion;
+    let journal;
+    let restoreId;
+    let backendWasStopped = false;
+    try {
+      prepared = await backupApiRequest('/api/backups/local-restores/prepare', 'POST', { operationId }, 10 * 60 * 1000);
+      restoreId = prepared.operationId;
+      completion = {
+        path: prepared.sourcePath ?? 'Copia local',
+        checksum: prepared.checksum,
+        schemaVersion: prepared.schemaVersion,
+        startedAt: prepared.startedAt,
+      };
+      restartingBackend = true;
+      backendWasStopped = true;
+      if (!await closeBackend()) throw new Error('No fue posible detener Spring Boot de forma segura.');
+      journal = await swapRestoredFiles(restoreId);
+      await startBackend();
+      restartingBackend = false;
+      await backupApiRequest(`/api/backups/restores/${restoreId}/complete`, 'POST', completion, 30000);
+      journal.status = 'COMMITTED';
+      await writeRestoreJournal(restoreTransactionDirectory(restoreId), journal);
+      await removeIfExists(restoreTransactionDirectory(restoreId));
+      return {
+        restored: true,
+        safetyBackupCreated: prepared.safetyBackupCreated === true,
+      };
+    } catch (error) {
+      let recoveryError;
+      if (journal) {
+        try {
+          if (backendProcess) await closeBackend();
+          await rollbackRestore(restoreId, journal);
+          await removeIfExists(restoreTransactionDirectory(restoreId));
+        } catch (rollbackError) {
+          recoveryError = rollbackError;
+        }
+      }
+      if (backendWasStopped || journal) {
+        try {
+          restartingBackend = true;
+          await startBackend();
+          restartingBackend = false;
+        } catch (restartError) {
+          recoveryError = restartError;
+        }
+      }
+      if (prepared && completion && restoreId && backendProcess) {
+        await backupApiRequest(`/api/backups/restores/${restoreId}/failed`, 'POST', {
+          completion,
+          reason: 'La restauración local no pudo completarse.',
+        }, 30000).catch(() => {});
+      }
+      if (recoveryError) {
+        await logRestoreDiagnostic('LOCAL', error, recoveryError);
+        throw new Error(
+          'No se pudo completar la restauración ni recuperar automáticamente los datos anteriores. '
+          + 'No cierres la aplicación y consulta el registro de diagnóstico.',
+        );
+      }
+      await logRestoreDiagnostic('LOCAL', error, recoveryError);
+      throw new Error(restoreUserMessage(error, prepared ? 'RESTORE' : 'PREPARE'));
     }
   });
 
@@ -1006,43 +1112,45 @@ async function waitForRendererPing() {
       const navigationWorks = await mainWindow.webContents.executeJavaScript(`(async () => {
         const home = document.querySelector('[data-nav-id="home"]');
         const catalog = document.querySelector('[data-nav-id="catalog"]');
-        const categories = document.querySelector('[data-nav-id="categories"]');
         const inventory = document.querySelector('[data-nav-id="inventory"]');
         const customers = document.querySelector('[data-nav-id="customers"]');
         const orders = document.querySelector('[data-nav-id="orders"]');
+        const newOrder = document.querySelector('.sidebar-primary-action');
         const reports = document.querySelector('[data-nav-id="reports"]');
         const settings = document.querySelector('[data-nav-id="settings"]');
+        const sidebar = document.querySelector('.sidebar');
+        const navList = document.querySelector('.nav-list');
+        const actionStyle = newOrder ? getComputedStyle(newOrder) : undefined;
         const placeholders = [...document.querySelectorAll('[data-nav-id]')]
-          .filter((item) => !['home', 'catalog', 'categories', 'inventory', 'customers', 'orders', 'reports', 'settings'].includes(item.dataset.navId));
-        if (!home || !catalog || !categories || !inventory || !customers || !orders || !reports
-            || !settings
+          .filter((item) => !['home', 'catalog', 'inventory', 'customers', 'orders', 'reports', 'settings'].includes(item.dataset.navId));
+        if (!home || !catalog || !inventory || !customers || !orders || !newOrder || !reports
+            || !settings || !sidebar || !navList
             || inventory.tagName !== 'A' || customers.tagName !== 'A' || orders.tagName !== 'A'
+            || newOrder.tagName !== 'A' || newOrder.getAttribute('aria-label') !== 'Agregar Pedido'
             || reports.tagName !== 'A' || settings.tagName !== 'A'
+            || (newOrder.compareDocumentPosition(navList) & Node.DOCUMENT_POSITION_FOLLOWING) === 0
+            || getComputedStyle(sidebar).backgroundColor !== 'rgb(57, 51, 45)'
+            || actionStyle?.backgroundColor !== 'rgb(255, 159, 71)'
+            || actionStyle.color !== 'rgb(57, 51, 45)'
             || placeholders.length !== 0) return false;
         home.click();
         await new Promise((resolve) => setTimeout(resolve, 50));
-        if (document.querySelector('.topbar h1')?.textContent !== 'Resumen de la tienda'
+        if (document.querySelector('.topbar h1')?.textContent !== 'Tu gestión'
+            || getComputedStyle(home).backgroundColor !== 'rgb(71, 66, 63)'
+            || getComputedStyle(home).color !== 'rgb(255, 245, 232)'
             || !document.querySelector('[name="report-period"]')) return false;
         reports.click();
         await new Promise((resolve) => setTimeout(resolve, 50));
         if (reports.getAttribute('aria-current') !== 'page' || location.hash !== '#/reports'
-            || document.querySelector('.topbar h1')?.textContent !== 'Reportes'
+            || document.querySelector('.topbar h1')?.textContent !== 'Dashboard'
             || !document.querySelector('[name="report-kind"]')) return false;
-        const exportDeadline = Date.now() + 15000;
-        let exportButton;
-        while (Date.now() < exportDeadline) {
-          exportButton = [...document.querySelectorAll('button')]
-            .find((button) => button.textContent.includes('Exportar CSV'));
-          if (exportButton && !exportButton.disabled) break;
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
-        if (!exportButton || exportButton.disabled) return false;
-        exportButton.click();
-        while (Date.now() < exportDeadline) {
-          if (document.body.innerText.includes('El reporte CSV se guardó correctamente.')) break;
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
-        if (!document.body.innerText.includes('El reporte CSV se guardó correctamente.')) return false;
+        newOrder.click();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (location.hash !== '#/orders/new' || document.querySelector('[role="dialog"]')
+            || document.querySelector('.topbar h1')?.textContent !== 'Agregar Pedido'
+            || !document.querySelector('.order-create-panel')
+            || !document.querySelector('[name="order-buyer-name"]')
+            || !document.querySelector('[name="order-variant-search"]')) return false;
         const storeProfileResponse = await window.ranik.api.request({
           path: '/api/store-profile',
           method: 'GET',
@@ -1080,12 +1188,7 @@ async function waitForRendererPing() {
         await new Promise((resolve) => setTimeout(resolve, 50));
         const orderSearch = document.querySelector('[name="order-search"]');
         if (orders.getAttribute('aria-current') !== 'page' || location.hash !== '#/orders'
-            || document.querySelector('.topbar h1')?.textContent !== 'Pedidos' || !orderSearch) return false;
-        [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Nuevo pedido'))?.click();
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        if (!document.querySelector('[name="order-variant-search"]')
-            || !document.querySelector('[role="dialog"]')) return false;
-        document.querySelector('.dialog-close')?.click();
+            || document.querySelector('.topbar h1')?.textContent !== 'Historial de Pedidos' || !orderSearch) return false;
         home.click();
         await new Promise((resolve) => setTimeout(resolve, 50));
         return home.getAttribute('aria-current') === 'page' && location.hash === '#/';
@@ -1409,13 +1512,7 @@ async function runSmokeChecks() {
     });
     if (orderResponse.status !== 201) return 'No se pudo crear el pedido de prueba.';
     const order = JSON.parse(orderResponse.body);
-    location.hash = '#/orders';
-    if (!await waitFor(() => [...document.querySelectorAll('.orders-toolbar-action button')]
-      .find((button) => button.textContent.includes('Nuevo pedido')))) {
-      return 'No se pudo abrir la creación de pedidos para probar cantidades.';
-    }
-    [...document.querySelectorAll('.orders-toolbar-action button')]
-      .find((button) => button.textContent.includes('Nuevo pedido')).click();
+    location.hash = '#/orders/new';
     if (!await waitFor(() => document.querySelector('[name="order-buyer-name"]'))) {
       return 'No se abrió el formulario de nuevo pedido.';
     }
@@ -1446,16 +1543,16 @@ async function runSmokeChecks() {
       }
     }
     setInputValue(orderQuantityInput, '2147483648');
-    [...document.querySelectorAll('[role="dialog"] button')]
+    [...document.querySelectorAll('.order-create-panel button')]
       .find((button) => button.textContent.trim() === 'Crear pedido').click();
-    if (!await waitFor(() => document.querySelector('[role="dialog"] [role="alert"]')
+    if (!await waitFor(() => document.querySelector('.order-create-panel [role="alert"]')
       ?.textContent.includes('cantidad entera mayor que cero'))) {
       return 'No se rechazó una cantidad de pedido fuera del límite permitido.';
     }
     setInputValue(orderQuantityInput, '5');
-    [...document.querySelectorAll('[role="dialog"] button')]
+    [...document.querySelectorAll('.order-create-panel button')]
       .find((button) => button.textContent.trim() === 'Crear pedido').click();
-    if (!await waitFor(() => !document.querySelector('[role="dialog"]'))) {
+    if (!await waitFor(() => location.hash !== '#/orders/new')) {
       return 'No se pudo guardar el pedido usado para validar la cantidad.';
     }
     const quantityOrderResponse = await request({
@@ -1520,7 +1617,7 @@ async function runSmokeChecks() {
       .find((row) => row.textContent.includes(variant.sku));
     if (!await waitFor(() => inventoryRow())) return 'La variante nueva no apareció en Inventario.';
     const entryButton = [...inventoryRow().querySelectorAll('button')]
-      .find((button) => button.textContent.trim() === 'Registrar entrada');
+      .find((button) => button.textContent.trim() === 'Agregar unidades');
     if (!entryButton) return 'No se encontró la acción visible para registrar una entrada.';
     entryButton.click();
     if (!await waitFor(() => document.querySelector('[name="inventory-movement-quantity"]'))) {
@@ -1799,7 +1896,7 @@ async function runSmokeChecks() {
   const isolatedBridge = await mainWindow.webContents.executeJavaScript(
     "typeof require === 'undefined' && typeof process === 'undefined' && " +
       "Object.keys(window.ranik).sort().join(',') === " +
-      "'api,exportDocumentPdf,exportEncryptedBackup,exportReportCsv,getStoreLogo,ping,restoreBackup,selectBackupForRestore,selectStoreLogo'",
+    "'api,exportDocumentPdf,exportEncryptedBackup,exportReportCsv,getAutomaticBackupTaskStatus,getStoreLogo,ping,restoreBackup,restoreLocalBackup,selectBackupForRestore,selectStoreLogo'",
     true,
   );
   if (!isolatedBridge) throw new Error('El renderer expone capacidades que deberían permanecer en Electron Main.');
@@ -1821,7 +1918,7 @@ async function runSmokeChecks() {
       importId: selected.importId,
       password: 'Incorrect-Smoke-Password!',
       fileName: selected.fileName,
-    }).then(() => false, (error) => error.message.includes('contraseña es incorrecta'));
+    }).then(() => false, (error) => error.message.includes('Verifica la contraseña'));
     if (!wrongPasswordRejected) return 'No se rechazó la contraseña incorrecta de la copia.';
     const serviceStillAvailable = await window.ranik.api.request({
       path: '/api/backups',
@@ -1835,6 +1932,17 @@ async function runSmokeChecks() {
     });
     if (!restored.restored || !restored.safetyBackupCreated) {
       return 'No se completó la restauración de prueba o faltó la copia previa.';
+    }
+    const localCreated = await window.ranik.api.request({
+      path: '/api/backups/local',
+      method: 'POST',
+    });
+    if (localCreated.status !== 200) return 'No se pudo crear la copia local de prueba.';
+    const localEntry = JSON.parse(localCreated.body);
+    if (localEntry.status !== 'SUCCESS') return 'La copia local de prueba no quedó completada.';
+    const localRestored = await window.ranik.restoreLocalBackup(localEntry.id);
+    if (!localRestored.restored || !localRestored.safetyBackupCreated) {
+      return 'No se completó la restauración local de prueba o faltó la copia previa.';
     }
     const history = await window.ranik.api.request({ path: '/api/backups', method: 'GET' });
     const data = history.status === 200 ? JSON.parse(history.body) : undefined;
@@ -1862,23 +1970,35 @@ app.whenReady().then(async () => {
     registerIpcHandlers();
     await recoverInterruptedRestores();
     await startBackend();
-    let taskWarning;
     try {
-      await registerAutomaticBackupTask();
+      automaticBackupTaskStatus = await registerAutomaticBackupTask();
     } catch (error) {
-      taskWarning = error instanceof Error ? error.message : 'No fue posible registrar la tarea diaria de copias.';
-      process.stderr.write(`No se pudo programar la copia diaria: ${taskWarning}\n`);
+      const state = classifyAutomaticBackupTaskError(error);
+      automaticBackupTaskStatus = {
+        state,
+        message: state === 'PERMISSION_ERROR'
+          ? 'Windows no permitió programar la copia diaria para esta cuenta. Las copias manuales siguen disponibles.'
+          : 'La configuración de la copia diaria no se pudo validar. Las copias manuales siguen disponibles.',
+      };
+      await logAutomaticBackupTaskError(error, automaticBackupTaskStatus.state);
+      process.stderr.write(
+        `No se pudo programar la copia diaria [${automaticBackupTaskStatus.state}]: `
+        + `${error instanceof Error ? error.message : String(error)}\n`,
+      );
     }
     const rendererUrl = isProductionMode
       ? `http://127.0.0.1:${backendPort}/`
       : await createDevelopmentServer();
     await createMainWindow(rendererUrl);
-    if (taskWarning && !isSmokeTest) {
+    if (['PERMISSION_ERROR', 'CONFIGURATION_ERROR'].includes(automaticBackupTaskStatus.state) && !isSmokeTest) {
+      const permissionError = automaticBackupTaskStatus.state === 'PERMISSION_ERROR';
       await dialog.showMessageBox(mainWindow, {
         type: 'warning',
-        title: 'Copias automáticas no programadas',
-        message: 'Ranik Store no pudo programar la copia automática diaria.',
-        detail: `${taskWarning}\n\nPuedes crear copias manuales desde Configuración.`,
+        title: permissionError ? 'Error de permisos para copias automáticas' : 'Error de configuración de copias',
+        message: permissionError
+          ? 'Windows no permitió programar la copia automática diaria para esta cuenta.'
+          : 'Ranik Store no pudo configurar la copia automática diaria.',
+        detail: 'Puedes crear copias manuales desde Configuración. El diagnóstico técnico quedó guardado.',
         buttons: ['Continuar'],
         defaultId: 0,
       });

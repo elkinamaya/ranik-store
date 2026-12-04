@@ -114,7 +114,7 @@ export function ProductsPage() {
 
   const categoryNames = useMemo(() => new Map(categories.map((category) => [category.id, category.name])), [categories]);
   const categoryFilterOptions = useMemo(() => [
-    { value: '', label: 'Todas las categorías' },
+    { value: '', label: 'Todos los tipos de café' },
     ...categories.map((category) => ({
       value: category.id,
       label: `${category.name}${category.active ? '' : ' (inactiva)'}`,
@@ -197,13 +197,13 @@ export function ProductsPage() {
       <section className="products-toolbar" aria-label="Buscar y filtrar productos">
         <Input label="Buscar por nombre" name="product-search" type="search" placeholder="Buscar productos…"
           value={search} onChange={(event) => { setSearch(event.target.value); resetToFirstPage(); }} />
-        <Select label="Categoría" name="product-category-filter" options={categoryFilterOptions} value={categoryId}
+        <Select label="Tipo de Café" name="product-category-filter" options={categoryFilterOptions} value={categoryId}
           onChange={(event) => { setCategoryId(event.target.value); resetToFirstPage(); }} />
         <Select label="Estado" name="product-status-filter" options={activeOptions} value={activeFilter}
           onChange={(event) => { setActiveFilter(event.target.value as ProductActiveFilter); resetToFirstPage(); }} />
         <div className="products-toolbar-action">
           <Button type="button" disabled={categories.filter((category) => category.active).length === 0}
-            title={categoriesError ?? (categories.length === 0 ? 'Crea primero una categoría activa.' : undefined)}
+            title={categoriesError ?? (categories.length === 0 ? 'Crea primero un Tipo de Café activo.' : undefined)}
             onClick={() => setDialog({ mode: 'create' })}>
             <span className="button-plus" aria-hidden="true">+</span> Nuevo producto
           </Button>
@@ -227,7 +227,7 @@ export function ProductsPage() {
         </p>
       </div>
 
-      {categoriesError && <ErrorState title={`No se pudieron consultar las categorías: ${categoriesError}`} className="products-error" />}
+      {categoriesError && <ErrorState title={`No se pudieron consultar los tipos de café: ${categoriesError}`} className="products-error" />}
       {loadError && <ErrorState title={loadError} className="products-error">
         <Button type="button" variant="secondary" onClick={() => void requestProducts()}>Reintentar</Button>
       </ErrorState>}
@@ -246,7 +246,7 @@ export function ProductsPage() {
             <table className="data-table products-table">
               <thead><tr>
                 <th scope="col">Producto</th>
-                <th scope="col">Categoría</th>
+                <th scope="col">Tipo de Café</th>
                 <th scope="col">Estado</th>
                 <th scope="col">Creado</th>
                 <th scope="col" className="actions-heading">Acciones</th>
@@ -256,7 +256,7 @@ export function ProductsPage() {
                   <tr key={product.id}>
                     <td className="category-name-cell">{product.name}</td>
                     <td className="product-category-cell">
-                      {categoryNames.get(product.categoryId) ?? 'Categoría no disponible'}
+                      {categoryNames.get(product.categoryId) ?? 'Tipo de Café no disponible'}
                       {categories.find((category) => category.id === product.categoryId && !category.active) &&
                         <span className="product-inactive-category">Inactiva</span>}
                     </td>
@@ -291,12 +291,12 @@ export function ProductsPage() {
           </select>
         </label>
         <div className="pagination-controls">
-          <span>{totalPages === 0 ? 'Sin páginas' : `Página ${page + 1} de ${totalPages}`}</span>
+          <span>{totalPages === 0 ? 'No hay páginas' : `Página ${page + 1} de ${totalPages}`}</span>
           <Button type="button" variant="secondary" disabled={loading || page <= 0} onClick={() => setPage((current) => Math.max(0, current - 1))}>
-            Anterior
+            <span aria-label="Página anterior" title="Página anterior">←</span>
           </Button>
           <Button type="button" variant="secondary" disabled={loading || totalPages === 0 || productsPage?.last} onClick={() => setPage((current) => current + 1)}>
-            Siguiente
+            <span aria-label="Página siguiente" title="Página siguiente">→</span>
           </Button>
         </div>
       </footer>

@@ -33,7 +33,10 @@ public class CustomerService {
                 normalized.phoneNormalized(),
                 normalized.phoneDisplay(),
                 normalized.email(),
-                normalized.notes()));
+                normalized.notes(),
+                normalized.address(),
+                normalized.city(),
+                normalized.neighborhood()));
     }
 
     @Transactional(readOnly = true)
@@ -76,6 +79,9 @@ public class CustomerService {
         customer.setPhoneDisplay(normalized.phoneDisplay());
         customer.setEmail(normalized.email());
         customer.setNotes(normalized.notes());
+        customer.setAddress(normalized.address());
+        customer.setCity(normalized.city());
+        customer.setNeighborhood(normalized.neighborhood());
         return customers.saveAndFlush(customer);
     }
 
@@ -111,7 +117,14 @@ public class CustomerService {
         String email = normalizeOptionalText(data.email());
         requireMaxLength(email, 254, "El correo electrónico");
         String notes = normalizeOptionalFreeText(data.notes());
-        return new NormalizedCustomer(name, phoneNormalized, phoneDisplay, email, notes);
+        String address = normalizeOptionalFreeText(data.address());
+        String city = normalizeOptionalText(data.city());
+        String neighborhood = normalizeOptionalText(data.neighborhood());
+        requireMaxLength(address, 1000, "La dirección");
+        requireMaxLength(city, 160, "La ciudad");
+        requireMaxLength(neighborhood, 160, "El barrio");
+        return new NormalizedCustomer(
+                name, phoneNormalized, phoneDisplay, email, notes, address, city, neighborhood);
     }
 
     private String requireId(String id) {
@@ -155,9 +168,20 @@ public class CustomerService {
     }
 
     private record NormalizedCustomer(
-            String name, String phoneNormalized, String phoneDisplay, String email, String notes) {
+            String name, String phoneNormalized, String phoneDisplay, String email, String notes,
+            String address, String city, String neighborhood) {
     }
 
-    public record CustomerData(String name, String phone, String email, String notes) {
+    public record CustomerData(
+            String name,
+            String phone,
+            String email,
+            String notes,
+            String address,
+            String city,
+            String neighborhood) {
+        public CustomerData(String name, String phone, String email, String notes) {
+            this(name, phone, email, notes, null, null, null);
+        }
     }
 }

@@ -261,11 +261,13 @@ function ReportsContent() {
           ? `${formatInteger(currentPage.totalElements)} registros`
           : loading ? 'Cargando registros…' : 'Sin registros'}</span>
         <div className="pagination-controls">
-          <span>{currentPage?.totalPages ? `Página ${page + 1} de ${currentPage.totalPages}` : 'Sin páginas'}</span>
+          <span>{currentPage?.totalPages ? `Página ${page + 1} de ${currentPage.totalPages}` : 'No hay páginas'}</span>
           <Button type="button" variant="secondary" disabled={loading || page <= 0}
-            onClick={() => setPage((value) => Math.max(0, value - 1))}>Anterior</Button>
+            aria-label="Página anterior" title="Página anterior"
+            onClick={() => setPage((value) => Math.max(0, value - 1))}>←</Button>
           <Button type="button" variant="secondary" disabled={loading || !currentPage || currentPage.last}
-            onClick={() => setPage((value) => value + 1)}>Siguiente</Button>
+            aria-label="Página siguiente" title="Página siguiente"
+            onClick={() => setPage((value) => value + 1)}>→</Button>
         </div>
       </footer>
       {toast && <Toast message={toast} onDismiss={() => setToast(undefined)} />}

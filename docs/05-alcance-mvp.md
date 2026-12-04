@@ -76,7 +76,7 @@ Estas funciones podrán diseñarse posteriormente sin añadir ajustes de saldo a
 Las decisiones funcionales del MVP están cerradas. Los siguientes puntos son comprobaciones/selecciones técnicas de implementación, no bloqueos de diseño ni decisiones funcionales pendientes:
 
 - **PDF:** PDFBox 3.0.8 con licencia Apache 2.0; generación local compatible con Java 21 y guardado mediante el diálogo nativo de Electron.
-- **Windows Task Scheduler:** Electron registra una tarea diaria S4U bajo la cuenta del propietario, con `StartWhenAvailable` y modo de mantenimiento Java sin REST. Debe validarse su ejecución con el runtime empaquetado en cada Windows objetivo antes de distribuir.
+- **Windows Task Scheduler:** Electron registra o actualiza una tarea diaria para la cuenta interactiva actual, con privilegio mínimo, `StartWhenAvailable` y modo de mantenimiento Java sin REST. No guarda la contraseña de Windows; la tarea se ejecuta cuando esa cuenta tiene una sesión iniciada y recupera una programación omitida al volver a estar disponible. Debe validarse su ejecución con el runtime empaquetado en cada Windows objetivo antes de distribuir.
 - **Argon2id/cifrado:** seleccionado `org.bouncycastle:bcprov-jdk18on:1.87` para Argon2id; AES-256-GCM usa JCE. La contraseña de exportación nunca se almacena.
 
 ## Secuencia de implementación aprobada

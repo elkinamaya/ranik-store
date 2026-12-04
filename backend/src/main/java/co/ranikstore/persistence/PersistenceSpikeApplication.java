@@ -1,5 +1,7 @@
 package co.ranikstore.persistence;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.WebApplicationType;
@@ -21,6 +23,7 @@ import java.util.regex.Pattern;
 @EnableJpaRepositories(basePackages = "co.ranikstore")
 public class PersistenceSpikeApplication {
 
+    private static final Logger logger = LoggerFactory.getLogger(PersistenceSpikeApplication.class);
     private static final Pattern TOKEN_PATTERN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final String MAINTENANCE_BACKUP_ARGUMENT = "--ranik.maintenance-backup";
 
@@ -70,10 +73,10 @@ public class PersistenceSpikeApplication {
             if (!"SUCCESS".equals(result.status())) {
                 throw new IllegalStateException("La copia automática no terminó correctamente.");
             }
-            System.err.println("La copia automática local terminó correctamente.");
-            if (result.errorSummary() != null) System.err.println(result.errorSummary());
+            logger.info("La copia automática local terminó correctamente.");
+            if (result.errorSummary() != null) logger.warn("La copia automática terminó con una advertencia: {}", result.errorSummary());
         } catch (Exception exception) {
-            System.err.println("Falló la copia automática de Ranik Store: " + exception.getMessage());
+            logger.error("Falló la copia automática de Ranik Store.", exception);
             System.exit(1);
         }
     }

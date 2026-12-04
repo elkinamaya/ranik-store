@@ -205,6 +205,61 @@ public class BackupService {
         }
     }
 
+    public PreparedBackupResponse prepareLocalRestore(String operationId) {
+        requireId(operationId);
+        BackupHistory entry = history.findById(operationId).orElseThrow(
+                () -> new BackupException("No se encontró la copia local seleccionada."));
+        if (entry.getOperation() != BackupOperation.LOCAL
+                || entry.getStatus() != BackupStatus.SUCCESS
+                || entry.getTriggerType() == null
+                || entry.isEncrypted()) {
+            throw new BackupException("La copia local seleccionada no está disponible para restaurar.");
+        }
+        String id = UUID.randomUUID().toString();
+        Instant startedAt = Instant.now();
+        Path source = Path.of(entry.getPath()).toAbsolutePath().normalize();
+        Path staging = archives.restoreStagingDirectory(id);
+        BackupHistory restore = new BackupHistory(
+                id,
+                BackupOperation.RESTORE,
+                BackupTriggerType.MANUAL,
+                BackupStatus.IN_PROGRESS,
+                entry.getPath(),
+                true,
+                archives.currentSchemaVersion(),
+                startedAt);
+        try {
+            if (!source.startsWith(archives.backupDirectory().toAbsolutePath().normalize())) {
+                throw new BackupException("La copia seleccionada no pertenece a las copias locales de Ranik.");
+            }
+            BackupArchiveService.ValidatedBackup validated =
+                    archives.validateLocalArchive(source, staging);
+            BackupHistoryResponse safetyBackup = createLocalBackup(BackupTriggerType.MANUAL, true);
+            restore = new BackupHistory(
+                    id,
+                    BackupOperation.RESTORE,
+                    BackupTriggerType.MANUAL,
+                    BackupStatus.IN_PROGRESS,
+                    entry.getPath(),
+                    true,
+                    validated.manifest().schemaVersion(),
+                    startedAt);
+            restore = history.saveAndFlush(restore);
+            return new PreparedBackupResponse(
+                    id,
+                    validated.manifest().schemaVersion(),
+                    validated.checksum(),
+                    startedAt,
+                    safetyBackup.status().equals(BackupStatus.SUCCESS.name()));
+        } catch (Exception exception) {
+            restore.complete(BackupStatus.FAILED, null, safeSummary(exception.getMessage()), Instant.now());
+            if (history.existsById(restore.getId())) history.saveAndFlush(restore);
+            else history.saveAndFlush(restore);
+            deleteTree(staging);
+            throw asBackupException("No fue posible preparar la restauración local. Los datos actuales no se cambiaron.", exception);
+        }
+    }
+
     public BackupHistoryResponse completeRestore(String id, CompleteBackupRequest request) {
         requireId(id);
         BackupHistory entry = history.findById(id).orElseGet(() -> new BackupHistory(

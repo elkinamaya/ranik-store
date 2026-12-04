@@ -3,7 +3,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { ErrorState, LoadingState } from '../../components/ui/Feedback';
 import { Input } from '../../components/ui/Input';
-import type { RanikBridge } from '../../api/contracts';
+import type { AutomaticBackupTaskStatus, RanikBridge } from '../../api/contracts';
 import { createLocalBackup, getBackupHistory, type BackupHistoryEntry } from './backupService';
 
 function bridge(): RanikBridge {
@@ -36,6 +36,7 @@ function statusFor(entry: BackupHistoryEntry) {
 export function BackupSettingsPanel() {
   const [history, setHistory] = useState<BackupHistoryEntry[]>([]);
   const [lastAutomatic, setLastAutomatic] = useState<BackupHistoryEntry | null>(null);
+  const [taskStatus, setTaskStatus] = useState<AutomaticBackupTaskStatus>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -56,7 +57,18 @@ export function BackupSettingsPanel() {
         setError(loadError instanceof Error ? loadError.message : 'No fue posible consultar el historial de copias.');
       })
       .finally(() => setLoading(false));
+    try {
+      void bridge().getAutomaticBackupTaskStatus()
+        .then(setTaskStatus)
+        .catch(() => setTaskStatus(undefined));
+    } catch {
+      setTaskStatus(undefined);
+    }
   }, []);
+
+  const latestAutomaticAttempt = history.find(
+    (entry) => entry.operation === 'LOCAL' && entry.triggerType === 'AUTOMATIC',
+  );
 
   async function createManual() {
     setBusy('local');
@@ -137,6 +149,32 @@ export function BackupSettingsPanel() {
     }
   }
 
+  async function restoreLocal(entry: BackupHistoryEntry) {
+    if (!entry.path) {
+      setError('No se encontró la ubicación de esta copia local.');
+      return;
+    }
+    if (!window.confirm(
+      'La restauración reemplazará los datos actuales del negocio con los contenidos de esta copia local. Antes se creará una copia de seguridad preventiva. ¿Deseas continuar?',
+    )) return;
+    setBusy('restore-local');
+    setError('');
+    setNotice('');
+    try {
+      const result = await bridge().restoreLocalBackup(entry.id);
+      await refreshHistory();
+      setNotice(
+        result.safetyBackupCreated
+          ? 'La copia local se restauró correctamente. Se conservó una copia previa del estado anterior.'
+          : 'La copia local se restauró correctamente.',
+      );
+    } catch (restoreError) {
+      setError(restoreError instanceof Error ? restoreError.message : 'No fue posible restaurar la copia local.');
+    } finally {
+      setBusy('');
+    }
+  }
+
   if (loading) return <LoadingState title="Cargando historial de copias" />;
 
   return (
@@ -155,6 +193,18 @@ export function BackupSettingsPanel() {
         <span className="field-label">Última copia automática</span>
         <span>{formatDate(lastAutomatic?.completedAt ?? null)}</span>
       </div>
+
+      <div className={`backup-schedule-status${taskStatus ? ` is-${taskStatus.state.toLowerCase().replaceAll('_', '-')}` : ''}`} role="status">
+        <strong>Programación diaria</strong>
+        <span>{taskStatus?.message ?? 'Estado de programación no disponible en esta vista.'}</span>
+      </div>
+
+      {latestAutomaticAttempt?.status === 'FAILED' && (
+        <ErrorState
+          title="Error al ejecutar una copia automática"
+          description="La última ejecución no se completó. Consulta el historial para ver el estado; las copias manuales siguen disponibles."
+        />
+      )}
 
       <div className="backup-actions">
         <Button type="button" onClick={() => void createManual()} disabled={busy !== ''}>
@@ -234,10 +284,40 @@ export function BackupSettingsPanel() {
                   <div>
                     <strong>{labelFor(entry)}</strong>
                     <span>{formatDate(entry.completedAt ?? entry.startedAt)}</span>
+                    {entry.operation === 'LOCAL' && entry.status === 'SUCCESS' && entry.path && (
+                      <>
+                        <small className="backup-local-path" title={entry.path}>{entry.path}</small>
+                        <button
+                          type="button"
+                          className="backup-copy-path"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(entry.path!)
+                              .then(() => setNotice('La ruta de la copia se copió al portapapeles.'))
+                              .catch(() => setError('No fue posible copiar la ruta de la copia.'));
+                          }}
+                        >
+                          Copiar ruta
+                        </button>
+                        <button
+                          type="button"
+                          className="backup-copy-path"
+                          disabled={busy !== ''}
+                          onClick={() => void restoreLocal(entry)}
+                        >
+                          Restaurar copia local
+                        </button>
+                      </>
+                    )}
                   </div>
                   <div className="backup-history-status">
                     <span>{statusFor(entry)}</span>
-                    {entry.errorSummary && <small>{entry.errorSummary}</small>}
+                    {entry.errorSummary && (
+                      <small>
+                        {entry.triggerType === 'AUTOMATIC' && entry.operation === 'LOCAL' && entry.status === 'FAILED'
+                          ? 'Revisa el registro de diagnóstico para conocer los detalles.'
+                          : entry.errorSummary}
+                      </small>
+                    )}
                   </div>
                 </li>
               ))}

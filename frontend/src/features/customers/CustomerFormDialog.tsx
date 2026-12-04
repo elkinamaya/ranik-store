@@ -18,7 +18,9 @@ export function CustomerFormDialog({ customer, saving, onClose, onSave }: Custom
   const [name, setName] = useState(customer?.name ?? '');
   const [phone, setPhone] = useState(customer?.phoneDisplay ?? '');
   const [email, setEmail] = useState(customer?.email ?? '');
-  const [notes, setNotes] = useState(customer?.notes ?? '');
+  const [address, setAddress] = useState(customer?.address ?? '');
+  const [city, setCity] = useState(customer?.city ?? '');
+  const [neighborhood, setNeighborhood] = useState(customer?.neighborhood ?? '');
   const [errors, setErrors] = useState<{
     name?: string;
     phone?: string;
@@ -38,7 +40,10 @@ export function CustomerFormDialog({ customer, saving, onClose, onSave }: Custom
         name: name.trim(),
         phone: phone.trim(),
         email: email.trim() || null,
-        notes: notes.trim() || null,
+        notes: customer?.notes ?? null,
+        address: address.trim() || null,
+        city: city.trim() || null,
+        neighborhood: neighborhood.trim() || null,
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 400 && Object.keys(error.details).length > 0) {
@@ -56,8 +61,8 @@ export function CustomerFormDialog({ customer, saving, onClose, onSave }: Custom
 
   return (
     <Dialog
-      title={editing ? 'Editar cliente' : 'Nuevo cliente'}
-      description={editing ? 'Actualiza los datos de contacto.' : 'Registra los datos básicos de contacto.'}
+      title={editing ? 'Editar cliente' : 'Agregar cliente'}
+      description={editing ? 'Actualiza los datos de contacto.' : 'Ingresa los datos de nuevo contacto.'}
       onClose={saving ? () => undefined : onClose}
       size="wide"
     >
@@ -106,23 +111,18 @@ export function CustomerFormDialog({ customer, saving, onClose, onSave }: Custom
               setErrors((previous) => ({ ...previous, email: undefined, form: undefined }));
             }}
           />
-          <div className="field customer-field-wide">
-            <label className="field-label" htmlFor="customer-notes">Notas <span>(opcional)</span></label>
-            <textarea
-              id="customer-notes"
-              name="customer-notes"
-              className="textarea"
-              rows={4}
-              value={notes}
-              placeholder="Información útil para atender al cliente"
-              onChange={(event) => setNotes(event.target.value)}
-            />
-          </div>
+
+          <Input label="Ciudad" name="customer-city" maxLength={160} value={city}
+            placeholder="Ej. Medellín" onChange={(event) => setCity(event.target.value)} />
+          <Input label="Barrio" name="customer-neighborhood" maxLength={160} value={neighborhood}
+            placeholder="Ej. El Poblado" onChange={(event) => setNeighborhood(event.target.value)} />
+          <Input label = "Dirección" name="customer-address" maxLength={160} value={address}
+            placeholder="Calle, número y referencias" onChange={(event) => setAddress(event.target.value)} />
         </div>
         <footer className="dialog-actions">
           <Button type="button" variant="quiet" disabled={saving} onClick={onClose}>Cancelar</Button>
           <Button type="submit" disabled={saving}>
-            {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear cliente'}
+            {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Agregar cliente'}
           </Button>
         </footer>
       </form>

@@ -9,6 +9,9 @@ public record CustomerResponse(
         String phoneDisplay,
         String email,
         String notes,
+        String address,
+        String city,
+        String neighborhood,
         boolean active,
         Instant createdAt,
         Instant updatedAt) {
@@ -20,6 +23,9 @@ public record CustomerResponse(
                 customer.getPhoneDisplay(),
                 customer.getEmail(),
                 customer.getNotes(),
+                customer.getAddress(),
+                customer.getCity(),
+                customer.getNeighborhood(),
                 customer.isActive(),
                 customer.getCreatedAt(),
                 customer.getUpdatedAt());

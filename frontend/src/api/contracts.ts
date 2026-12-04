@@ -16,6 +16,17 @@ export interface PingResult {
   message: string;
 }
 
+export type AutomaticBackupTaskState =
+  | 'PENDING'
+  | 'SCHEDULED'
+  | 'PERMISSION_ERROR'
+  | 'CONFIGURATION_ERROR';
+
+export interface AutomaticBackupTaskStatus {
+  state: AutomaticBackupTaskState;
+  message: string;
+}
+
 export interface CsvExportResult {
   saved: boolean;
 }
@@ -45,8 +56,14 @@ export interface BackupRestoreResult {
   safetyBackupCreated?: boolean;
 }
 
+export interface LocalBackupRestoreResult {
+  restored: boolean;
+  safetyBackupCreated?: boolean;
+}
+
 export interface RanikBridge {
   ping(): Promise<PingResult>;
+  getAutomaticBackupTaskStatus(): Promise<AutomaticBackupTaskStatus>;
   exportReportCsv(fileName: string, csv: string): Promise<CsvExportResult>;
   exportDocumentPdf(type: PdfDocumentType, id: string): Promise<PdfExportResult>;
   selectStoreLogo(): Promise<StoreLogoSelectionResult>;
@@ -54,6 +71,7 @@ export interface RanikBridge {
   exportEncryptedBackup(password: string): Promise<BackupExportResult>;
   selectBackupForRestore(): Promise<BackupImportSelectionResult>;
   restoreBackup(request: { importId: string; password: string; fileName: string }): Promise<BackupRestoreResult>;
+  restoreLocalBackup(operationId: string): Promise<LocalBackupRestoreResult>;
   api: {
     request(request: ApiRequest): Promise<ApiTransportResponse>;
   };

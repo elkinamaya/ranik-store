@@ -219,9 +219,11 @@ export function ProductVariantsPage() {
           <label className="page-size-control"><span>Filas por página</span><select value={size} onChange={(event) => { setSize(Number(event.target.value)); setPage(0); }}>
             {PAGE_SIZES.map((item) => <option key={item} value={item}>{item}</option>)}
           </select></label>
-          <div className="pagination-controls"><span>{totalPages ? `Página ${page + 1} de ${totalPages}` : 'Sin páginas'}</span>
-            <Button variant="secondary" disabled={loading || page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>Anterior</Button>
-            <Button variant="secondary" disabled={loading || totalPages === 0 || pageData?.last} onClick={() => setPage((value) => value + 1)}>Siguiente</Button>
+          <div className="pagination-controls"><span>{totalPages ? `Página ${page + 1} de ${totalPages}` : 'No hay páginas'}</span>
+            <Button variant="secondary" disabled={loading || page === 0} aria-label="Página anterior" title="Página anterior"
+              onClick={() => setPage((value) => Math.max(0, value - 1))}>←</Button>
+            <Button variant="secondary" disabled={loading || totalPages === 0 || pageData?.last} aria-label="Página siguiente" title="Página siguiente"
+              onClick={() => setPage((value) => value + 1)}>→</Button>
           </div>
         </footer>
       </>}

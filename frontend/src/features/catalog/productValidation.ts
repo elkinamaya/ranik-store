@@ -23,9 +23,9 @@ export function validateProductFields(
   if (!name) errors.name = 'Escribe el nombre del producto.';
   else if (name.length > 160) errors.name = 'El nombre admite máximo 160 caracteres.';
 
-  if (!product.categoryId) errors.categoryId = 'Selecciona una categoría.';
+  if (!product.categoryId) errors.categoryId = 'Selecciona un Tipo de Café.';
   else if (!activeCategoryIds.has(product.categoryId)) {
-    errors.categoryId = 'Selecciona una categoría activa para guardar el producto.';
+    errors.categoryId = 'Selecciona un Tipo de Café activo para guardar el producto.';
   }
 
   for (const [field, maxLength] of Object.entries(MAX_LENGTHS) as [keyof ProductBaseInput, number][]) {

@@ -74,7 +74,7 @@ export function ProductDetailPage() {
         <Card className="product-detail-card">
           <h3>Información del producto</h3>
           <dl className="product-details-grid">
-            <div><dt>Categoría</dt><dd>{categories.find((item) => item.id === product.categoryId)?.name ?? 'No disponible'}</dd></div>
+            <div><dt>Tipo de Café</dt><dd>{categories.find((item) => item.id === product.categoryId)?.name ?? 'No disponible'}</dd></div>
             <div><dt>Origen</dt><dd>{product.origin || '—'}</dd></div>
             <div><dt>Región</dt><dd>{product.region || '—'}</dd></div>
             <div><dt>Variedad</dt><dd>{product.variety || '—'}</dd></div>

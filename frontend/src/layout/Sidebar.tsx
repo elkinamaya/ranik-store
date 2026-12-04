@@ -1,7 +1,8 @@
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import type { PingResult, RanikBridge } from '../api/contracts';
 import { navigationItems } from '../navigation/items';
+import { OrdersIcon } from '../navigation/Icon';
 
 export function Sidebar() {
   const [connection, setConnection] = useState<'checking' | 'connected' | 'error'>('checking');
@@ -37,6 +38,16 @@ export function Sidebar() {
           <span className="brand-caption">Administración de café</span>
         </div>
       </div>
+
+      <Link
+        to="/orders/new"
+        className="sidebar-primary-action"
+        aria-label="Agregar Pedido"
+        title="Agregar Pedido"
+      >
+        <OrdersIcon size={18} />
+        <span>Agregar Pedido</span>
+      </Link>
 
       <div className="sidebar-divider" />
       <p className="nav-label">ESPACIO DE TRABAJO</p>

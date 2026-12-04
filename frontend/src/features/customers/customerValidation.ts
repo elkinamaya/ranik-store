@@ -11,10 +11,10 @@ export function validateCustomerFields(name: string, phone: string, email: strin
   const trimmedEmail = email.trim();
   const phoneDigits = normalizedPhone.replace(/\D/g, '');
 
-  if (!trimmedName) errors.name = 'Escribe el nombre del cliente.';
+  if (!trimmedName) errors.name = 'Ingresa el nombre del cliente.';
   else if (Array.from(trimmedName).length > 160) errors.name = 'El nombre admite máximo 160 caracteres.';
 
-  if (!normalizedPhone) errors.phone = 'Escribe el teléfono de contacto.';
+  if (!normalizedPhone) errors.phone = 'Ingresa el teléfono de contacto.';
   else if (normalizedPhone.length > 40) errors.phone = 'El teléfono admite máximo 40 caracteres.';
   else if (!/^\+?[0-9][0-9\s().-]*$/.test(normalizedPhone)
     || phoneDigits.length < 7 || phoneDigits.length > 15) {

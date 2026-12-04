@@ -115,7 +115,7 @@ class CustomerOrderApiIntegrationTest {
     void createsConfirmsDispatchesAndDeliversRegisteredCustomerOrder() throws Exception {
         assertThat(context.getBean(Flyway.class).info().applied())
                 .extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
         assertUnauthorized(request("GET", "/api/orders", null, false));
         assertUnauthorized(request("POST", "/api/orders", "{}", false));
 
@@ -125,6 +125,8 @@ class CustomerOrderApiIntegrationTest {
         String orderId = order.get("id").asText();
         assertThat(order.get("status").asText()).isEqualTo("RECIBIDO");
         assertThat(order.get("buyerNameSnapshot").asText()).isEqualTo(customer.getName());
+        assertThat(order.get("deliveryCitySnapshot").asText()).isEqualTo("Medellín");
+        assertThat(order.get("deliveryNeighborhoodSnapshot").asText()).isEqualTo("Centro");
         assertThat(order.get("subtotalCop").asLong()).isEqualTo(50000);
         assertThat(order.get("totalCop").asLong()).isEqualTo(55000);
         assertThat(order.get("items").get(0).get("productNameSnapshot").asText()).startsWith("Café pedido");
@@ -749,6 +751,8 @@ class CustomerOrderApiIntegrationTest {
                   "recipientName": "Destinatario",
                   "recipientPhone": "+57 300 111 2233",
                   "deliveryAddress": "Calle 1 # 2-3",
+                  "deliveryCity": "Medellín",
+                  "deliveryNeighborhood": "Centro",
                   "notes": "Prueba",
                   "items": [%s]
                 }

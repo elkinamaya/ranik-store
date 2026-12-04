@@ -34,6 +34,15 @@ public class Customer {
     @Column(columnDefinition = "TEXT")
     private String notes;
 
+    @Column(length = 1000)
+    private String address;
+
+    @Column(length = 160)
+    private String city;
+
+    @Column(length = 160)
+    private String neighborhood;
+
     @Column(nullable = false)
     private boolean active = true;
 
@@ -54,6 +63,21 @@ public class Customer {
         this.phoneDisplay = phoneDisplay;
         this.email = email;
         this.notes = notes;
+    }
+
+    public Customer(
+            String name,
+            String phoneNormalized,
+            String phoneDisplay,
+            String email,
+            String notes,
+            String address,
+            String city,
+            String neighborhood) {
+        this(name, phoneNormalized, phoneDisplay, email, notes);
+        this.address = address;
+        this.city = city;
+        this.neighborhood = neighborhood;
     }
 
     @PrePersist
@@ -111,6 +135,30 @@ public class Customer {
 
     public void setNotes(String notes) {
         this.notes = notes;
+    }
+
+    public String getAddress() {
+        return address;
+    }
+
+    public void setAddress(String address) {
+        this.address = address;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public void setCity(String city) {
+        this.city = city;
+    }
+
+    public String getNeighborhood() {
+        return neighborhood;
+    }
+
+    public void setNeighborhood(String neighborhood) {
+        this.neighborhood = neighborhood;
     }
 
     public boolean isActive() {

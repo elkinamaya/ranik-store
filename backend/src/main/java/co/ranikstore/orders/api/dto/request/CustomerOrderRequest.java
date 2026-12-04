@@ -26,6 +26,8 @@ public record CustomerOrderRequest(
                 @Pattern(regexp = "(?U)\\+?[0-9][0-9\\s().-]*")
                 String recipientPhone,
         @Size(max = 1000) String deliveryAddress,
+        @Size(max = 160) String deliveryCity,
+        @Size(max = 160) String deliveryNeighborhood,
         String notes,
         @NotEmpty List<@Valid OrderItemRequest> items) {
 
@@ -40,6 +42,8 @@ public record CustomerOrderRequest(
                 recipientName,
                 recipientPhone,
                 deliveryAddress,
+                deliveryCity,
+                deliveryNeighborhood,
                 notes,
                 items == null ? null : items.stream()
                         .map(item -> new OrderLineData(item.variantId(), item.quantity()))

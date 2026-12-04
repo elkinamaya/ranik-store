@@ -7,6 +7,7 @@ import co.ranikstore.backup.api.dto.CompleteBackupRequest;
 import co.ranikstore.backup.api.dto.FailRestoreRequest;
 import co.ranikstore.backup.api.dto.PrepareExportRequest;
 import co.ranikstore.backup.api.dto.PrepareRestoreRequest;
+import co.ranikstore.backup.api.dto.PrepareLocalRestoreRequest;
 import co.ranikstore.backup.api.dto.PreparedBackupResponse;
 import co.ranikstore.backup.service.BackupArchiveService;
 import co.ranikstore.backup.service.BackupService;
@@ -103,6 +104,11 @@ public class BackupController {
     @PostMapping("/imports/prepare")
     public PreparedBackupResponse prepareRestore(@Valid @RequestBody PrepareRestoreRequest request) {
         return backups.prepareRestore(request.importId(), request.password(), request.sourcePath());
+    }
+
+    @PostMapping("/local-restores/prepare")
+    public PreparedBackupResponse prepareLocalRestore(@Valid @RequestBody PrepareLocalRestoreRequest request) {
+        return backups.prepareLocalRestore(request.operationId());
     }
 
     @PostMapping("/restores/{id}/complete")

@@ -7,11 +7,10 @@ interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-export function PageHeader({ section = 'INICIO', title, description, actions }: PageHeaderProps) {
+export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
     <div className="page-header">
       <div>
-        <p className="page-breadcrumb">RANIK STORE <span>/</span> {section}</p>
         <h1>{title}</h1>
         {description && <p className="page-header-description">{description}</p>}
       </div>

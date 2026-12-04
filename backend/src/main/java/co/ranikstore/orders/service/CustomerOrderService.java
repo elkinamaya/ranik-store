@@ -117,6 +117,8 @@ public class CustomerOrderService {
                     content.recipientName(),
                     content.recipientPhone(),
                     content.deliveryAddress(),
+                    content.deliveryCity(),
+                    content.deliveryNeighborhood(),
                     content.notes());
             orders.saveAndFlush(order);
             saveItems(order, content.lines());
@@ -145,6 +147,8 @@ public class CustomerOrderService {
                     content.recipientName(),
                     content.recipientPhone(),
                     content.deliveryAddress(),
+                    content.deliveryCity(),
+                    content.deliveryNeighborhood(),
                     content.notes());
             orders.saveAndFlush(order);
             orderItems.deleteAllByOrder_Id(id);
@@ -520,6 +524,14 @@ public class CustomerOrderService {
         String recipientName = normalizeOptional(data.recipientName());
         String recipientPhone = normalizeOptional(data.recipientPhone());
         String address = normalizeOptional(data.deliveryAddress());
+        String deliveryCity = normalizeOptional(data.deliveryCity());
+        String deliveryNeighborhood = normalizeOptional(data.deliveryNeighborhood());
+        if (customer != null && deliveryMode == DeliveryMode.HOME) {
+            if (recipientName == null) recipientName = customer.getName();
+            if (address == null) address = normalizeOptional(customer.getAddress());
+            if (deliveryCity == null) deliveryCity = normalizeOptional(customer.getCity());
+            if (deliveryNeighborhood == null) deliveryNeighborhood = normalizeOptional(customer.getNeighborhood());
+        }
         if (deliveryMode == DeliveryMode.HOME) {
             if (recipientName == null) {
                 throw new InvalidOrderDataException("El nombre de quien recibe es obligatorio para el envío.");
@@ -535,6 +547,9 @@ public class CustomerOrderService {
             }
             if (recipientName != null || recipientPhone != null || address != null) {
                 throw new InvalidOrderDataException("La recogida en tienda no requiere datos de envío.");
+            }
+            if (deliveryCity != null || deliveryNeighborhood != null) {
+                throw new InvalidOrderDataException("La recogida en tienda no requiere datos de ubicación.");
             }
         }
         String notes = normalizeOptional(data.notes());
@@ -589,6 +604,8 @@ public class CustomerOrderService {
                     deliveryMode == DeliveryMode.HOME ? recipientName : null,
                     deliveryMode == DeliveryMode.HOME ? recipientPhone : null,
                     deliveryMode == DeliveryMode.HOME ? address : null,
+                    deliveryMode == DeliveryMode.HOME ? deliveryCity : null,
+                    deliveryMode == DeliveryMode.HOME ? deliveryNeighborhood : null,
                     notes,
                     lines);
         } catch (ArithmeticException exception) {
@@ -765,8 +782,25 @@ public class CustomerOrderService {
             String recipientName,
             String recipientPhone,
             String deliveryAddress,
+            String deliveryCity,
+            String deliveryNeighborhood,
             String notes,
             List<OrderLineData> items) {
+        public OrderData(
+                String customerId,
+                String buyerName,
+                String buyerPhone,
+                String channel,
+                String deliveryMode,
+                Long shippingCop,
+                String recipientName,
+                String recipientPhone,
+                String deliveryAddress,
+                String notes,
+                List<OrderLineData> items) {
+            this(customerId, buyerName, buyerPhone, channel, deliveryMode, shippingCop,
+                    recipientName, recipientPhone, deliveryAddress, null, null, notes, items);
+        }
     }
 
     public record OrderLineData(String variantId, Integer quantity) {
@@ -787,6 +821,8 @@ public class CustomerOrderService {
             String recipientName,
             String recipientPhone,
             String deliveryAddress,
+            String deliveryCity,
+            String deliveryNeighborhood,
             String notes,
             List<OrderLineContent> lines) {
     }
