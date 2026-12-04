@@ -63,6 +63,8 @@ export interface LocalBackupRestoreResult {
 
 export interface RanikBridge {
   ping(): Promise<PingResult>;
+  retryStartup(): Promise<void>;
+  openStartupDiagnostics(): Promise<void>;
   getAutomaticBackupTaskStatus(): Promise<AutomaticBackupTaskStatus>;
   exportReportCsv(fileName: string, csv: string): Promise<CsvExportResult>;
   exportDocumentPdf(type: PdfDocumentType, id: string): Promise<PdfExportResult>;

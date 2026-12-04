@@ -6,7 +6,7 @@ Ranik Store es una aplicación local de escritorio para que el propietario de un
 
 El MVP funcional está implementado en la arquitectura Electron + React/TypeScript/Vite + Spring Boot 4.2.0 y Java 21, con SQLite y Flyway. Incluye catálogo de productos y variantes, movimientos y reservas de inventario, clientes registrados u ocasionales, pedidos, pagos parciales, envíos y recogidas, reportes y CSV, configuración del negocio/logo, comprobantes PDF comerciales no fiscales y copias de seguridad locales con exportación cifrada y restauración.
 
-El acceso a la aplicación depende de la cuenta de Windows del propietario; no existe PIN propio ni autenticación local adicional. El backend local conserva el token técnico de sesión gestionado por Electron. El proyecto aún no tiene runtime empaquetado ni instalador final de Windows y **no está listo para distribución**.
+El acceso a la aplicación depende de la cuenta de Windows del propietario; no existe PIN propio ni autenticación local adicional. El backend local conserva el token técnico de sesión gestionado por Electron. El proyecto puede preparar una distribución Electron empaquetada con Java 21 incluido. El instalador NSIS está configurado, pero la generación final quedó bloqueada en este entorno por `spawn UNKNOWN` de electron-builder al invocar NSIS. El paquete desempaquetado sí pasó smoke tests empaquetados; antes de distribución debe resolverse o completarse el instalador en Windows con permisos y herramientas compatibles. La firma digital está pendiente.
 
 ## Requisitos de desarrollo
 
@@ -36,6 +36,19 @@ npm run desktop:production
 ```
 
 `desktop:production` vuelve a compilar el frontend y el backend, incorpora los estáticos al JAR y abre Electron cargando la interfaz desde Spring Boot local. Es una ejecución de producción local para validación; **no crea un instalador**.
+
+## Empaquetar para Windows
+
+```powershell
+npm run desktop:prepare
+npm run desktop:pack
+npm run desktop:dist
+```
+
+`desktop:prepare` genera el frontend, el JAR y un runtime Java 21 reducido con `jlink`.
+`desktop:pack` genera una distribución portable desempaquetada para pruebas.
+`desktop:dist` intenta generar el instalador NSIS en `dist-installer/`.
+El instalador es por usuario, crea accesos directos y no elimina `userData`; no incluye actualización automática ni firma digital.
 
 ## Pruebas
 

@@ -343,6 +343,22 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .backup-encrypted-section h3, .backup-history h3 { margin: 0; color: var(--color-espresso); font-size: var(--type-body); font-weight: 650; }
 .backup-encrypted-section p, .backup-history > p { margin: 0; color: var(--color-muted); font-size: var(--type-secondary); line-height: 1.5; }
 .backup-form-row { display: grid; grid-template-columns: minmax(180px, 1fr) auto; align-items: end; gap: 12px; }
+.backup-password-recommendation { max-width: 720px; }
+.backup-password-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 14px; }
+.backup-password-field { display: grid; gap: 6px; }
+.password-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.password-visibility-button { min-height: 44px; padding: 0 11px; border: 1px solid #dcd3c8; border-radius: 8px; background: #fffefa; color: var(--color-roast); cursor: pointer; font-size: var(--type-secondary); font-weight: 650; }
+.password-visibility-button:hover { border-color: var(--color-roast); background: #f8f4ed; }
+.password-strength { display: grid; gap: 5px; color: var(--color-danger); font-size: var(--type-caption); }
+.password-strength-track { display: block; height: 5px; overflow: hidden; border-radius: 99px; background: #ede6dc; }
+.password-strength-track span { display: block; width: 34%; height: 100%; border-radius: inherit; background: var(--color-danger); }
+.password-strength.is-acceptable { color: var(--color-warning); }
+.password-strength.is-acceptable .password-strength-track span { width: 67%; background: var(--color-warning); }
+.password-strength.is-strong { color: var(--color-success); }
+.password-strength.is-strong .password-strength-track span { width: 100%; background: var(--color-success); }
+.password-match { color: var(--color-success); font-size: var(--type-caption); }
+.backup-password-warning { grid-column: 1 / -1; margin: 2px 0 0; padding: 10px 12px; border: 1px solid #e8d8b7; border-radius: 9px; background: #fbf5e8; color: #705833; }
+.backup-password-form > .button { grid-column: 1 / -1; justify-self: end; }
 .backup-restore-form { grid-template-columns: minmax(150px, 1fr) minmax(200px, 1fr) auto; margin-top: 6px; }
 .backup-selected-file { overflow: hidden; color: var(--color-ink) !important; text-overflow: ellipsis; white-space: nowrap; }
 .backup-history { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--color-border); }
@@ -428,6 +444,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .page-header-description { max-width: 230px; font-size: var(--type-secondary); }
   .page-content { padding: 20px 16px 32px; }
   .backup-form-row, .backup-restore-form { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .backup-password-form { grid-template-columns: 1fr; }
+  .backup-password-warning { grid-column: auto; }
+  .backup-password-form > .button { grid-column: auto; width: 100%; justify-self: stretch; }
   .order-create-panel { padding: 16px; }
   .backup-form-row .button { width: 100%; }
   .backup-history li { align-items: start; flex-direction: column; gap: 8px; }

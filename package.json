@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "desktop/src/main.mjs",
+  "description": "Aplicación local de escritorio para administrar Ranik Store",
+  "author": "Ranik Store",
   "workspaces": [
     "frontend"
   ],
@@ -11,9 +14,54 @@
     "backend:package": "mvnw.cmd -f backend\\pom.xml -DskipTests package",
     "desktop:dev": "npm run backend:package && electron desktop/src/main.mjs",
     "desktop:production": "npm run frontend:build && npm run backend:package && electron desktop/src/main.mjs --production",
-    "test:desktop": "npm run frontend:build && npm run backend:package && node desktop/scripts/smoke-test.mjs"
+    "test:desktop": "npm run frontend:build && npm run backend:package && node desktop/scripts/smoke-test.mjs",
+    "desktop:runtime": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File desktop/scripts/build-runtime.ps1",
+    "desktop:prepare": "npm run frontend:build && npm run backend:package && npm run desktop:runtime",
+    "desktop:pack": "npm run desktop:prepare && electron-builder --win portable --x64",
+    "desktop:dist": "npm run desktop:prepare && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"$env:CSC_IDENTITY_AUTO_DISCOVERY='false'; electron-builder --win nsis --x64\""
   },
   "devDependencies": {
-    "electron": "45.5.0"
+    "electron": "45.5.0",
+    "electron-builder": "^26.4.0"
+  },
+  "build": {
+    "appId": "co.ranikstore.desktop",
+    "productName": "Ranik Store",
+    "asar": false,
+    "directories": {
+      "output": "dist-installer",
+      "buildResources": "desktop/build"
+    },
+    "files": [
+      "desktop/src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend/target/ranik-persistence-spike-0.1.0-SNAPSHOT.jar",
+        "to": "backend/ranik-backend.jar"
+      },
+      {
+        "from": "desktop/runtime",
+        "to": "runtime"
+      }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "signAndEditExecutable": false,
+      "forceCodeSigning": false,
+      "artifactName": "Ranik-Store-${version}-Setup-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Ranik Store",
+      "uninstallDisplayName": "Ranik Store",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

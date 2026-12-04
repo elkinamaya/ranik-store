@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream, existsSync, mkdirSync } from 'node:fs';
@@ -583,6 +583,24 @@ function registerIpcHandlers() {
     }
   }
 
+  ipcMain.handle('ranik:retry-startup', async () => {
+    if (backendProcess) await closeBackend();
+    if (viteServer) {
+      await viteServer.close();
+      viteServer = undefined;
+    }
+    app.relaunch();
+    allowQuit = true;
+    app.exit(0);
+  });
+
+  ipcMain.handle('ranik:open-startup-diagnostics', async () => {
+    const diagnostics = path.join(applicationDataDirectory(), 'diagnostics.log');
+    await mkdir(applicationDataDirectory(), { recursive: true });
+    await writeFile(diagnostics, await readFile(diagnostics, 'utf8').catch(() => 'Aún no hay diagnósticos registrados.\n'), 'utf8');
+    await shell.openPath(diagnostics);
+  });
+
   ipcMain.handle('ranik:ping', async (event) => {
     assertTrustedFrame(event);
     try {
@@ -1062,22 +1080,28 @@ function storeLogoContentType(bytes) {
 
 async function createMainWindow(rendererUrl) {
   rendererOrigin = new URL(rendererUrl).origin;
-  mainWindow = new BrowserWindow({
-    width: 900,
-    height: 640,
-    minWidth: 640,
-    minHeight: 480,
-    show: false,
-    backgroundColor: '#f4f1eb',
-    webPreferences: {
-      preload: path.join(sourceDirectory, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-      allowRunningInsecureContent: false,
-    },
-  });
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = new BrowserWindow({
+      width: 900,
+      height: 640,
+      minWidth: 640,
+      minHeight: 480,
+      show: false,
+      backgroundColor: '#f4f1eb',
+      webPreferences: {
+        preload: path.join(sourceDirectory, 'preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+      },
+    });
+  } else {
+    mainWindow.setResizable(true);
+    mainWindow.setMinimumSize(640, 480);
+    mainWindow.setSize(900, 640);
+  }
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
@@ -1098,6 +1122,40 @@ async function createMainWindow(rendererUrl) {
   await mainWindow.loadURL(rendererUrl);
   mainWindow.maximize();
   mainWindow.show();
+}
+
+async function createLoadingWindow() {
+  mainWindow = new BrowserWindow({
+    width: 520,
+    height: 360,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    title: 'Ranik Store',
+    backgroundColor: '#39332D',
+    show: false,
+    webPreferences: {
+      preload: path.join(sourceDirectory, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+    },
+  });
+  mainWindow.setMenuBarVisibility(false);
+  await mainWindow.loadFile(path.join(sourceDirectory, 'splash.html'));
+  mainWindow.show();
+  mainWindow.center();
+}
+
+async function showStartupFailure() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  await mainWindow.webContents.executeJavaScript(
+    "document.getElementById('loading').style.display='none';"
+    + "document.getElementById('failure').classList.add('is-visible');",
+  );
 }
 
 async function waitForRendererPing() {
@@ -1896,7 +1954,7 @@ async function runSmokeChecks() {
   const isolatedBridge = await mainWindow.webContents.executeJavaScript(
     "typeof require === 'undefined' && typeof process === 'undefined' && " +
       "Object.keys(window.ranik).sort().join(',') === " +
-    "'api,exportDocumentPdf,exportEncryptedBackup,exportReportCsv,getAutomaticBackupTaskStatus,getStoreLogo,ping,restoreBackup,restoreLocalBackup,selectBackupForRestore,selectStoreLogo'",
+    "'api,exportDocumentPdf,exportEncryptedBackup,exportReportCsv,getAutomaticBackupTaskStatus,getStoreLogo,openStartupDiagnostics,ping,restoreBackup,restoreLocalBackup,retryStartup,selectBackupForRestore,selectStoreLogo'",
     true,
   );
   if (!isolatedBridge) throw new Error('El renderer expone capacidades que deberían permanecer en Electron Main.');
@@ -1967,6 +2025,7 @@ app.on('window-all-closed', () => {
 
 app.whenReady().then(async () => {
   try {
+    await createLoadingWindow();
     registerIpcHandlers();
     await recoverInterruptedRestores();
     await startBackend();
@@ -2012,10 +2071,20 @@ app.whenReady().then(async () => {
       return;
     }
     process.stderr.write(`No se pudo iniciar Ranik Store: ${message}\n`);
-    if (app.isReady() && !isSmokeTest) {
-      dialog.showErrorBox('No se pudo iniciar Ranik Store', message);
+    try {
+      await appendFile(
+        path.join(applicationDataDirectory(), 'diagnostics.log'),
+        `${new Date().toISOString()} [STARTUP] ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,
+        'utf8',
+      );
+    } catch {
+      // Mantener el error comprensible en la pantalla no depende del registro.
     }
-    await requestApplicationQuit();
+    if (isSmokeTest) {
+      await requestApplicationQuit();
+      return;
+    }
+    await showStartupFailure();
   }
 });
 

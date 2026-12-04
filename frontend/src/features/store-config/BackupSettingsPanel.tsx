@@ -33,6 +33,40 @@ function statusFor(entry: BackupHistoryEntry) {
   return 'Fallida';
 }
 
+type PasswordStrength = 'weak' | 'acceptable' | 'strong';
+
+function passwordStrength(password: string): PasswordStrength {
+  if (!password) return 'weak';
+  const normalized = password.normalize('NFKC').toLocaleLowerCase('es');
+  const predictable = [
+    '1234',
+    '12345',
+    '123456',
+    'abcd',
+    'abc123',
+    'password',
+    'contraseña',
+    'ranik',
+    'qwerty',
+  ].some((pattern) => normalized.includes(pattern));
+  const repeated = /(.)\1{2,}/.test(normalized);
+  const sequence = /(0123|1234|2345|3456|4567|5678|6789|abcd|bcde|cdef)/i.test(normalized);
+  const classes =
+    (/[a-záéíóúüñ]/i.test(password) ? 1 : 0)
+    + (/[A-ZÁÉÍÓÚÜÑ]/.test(password) ? 1 : 0)
+    + (/[0-9]/.test(password) ? 1 : 0)
+    + (/[^a-záéíóúüñ0-9]/i.test(password) ? 1 : 0);
+  if (password.length < 12 || predictable || repeated || sequence) return 'weak';
+  if (password.length >= 16 && classes >= 3) return 'strong';
+  return 'acceptable';
+}
+
+function passwordStrengthLabel(strength: PasswordStrength) {
+  if (strength === 'strong') return 'Fuerte';
+  if (strength === 'acceptable') return 'Aceptable';
+  return 'Débil';
+}
+
 export function BackupSettingsPanel() {
   const [history, setHistory] = useState<BackupHistoryEntry[]>([]);
   const [lastAutomatic, setLastAutomatic] = useState<BackupHistoryEntry | null>(null);
@@ -42,6 +76,9 @@ export function BackupSettingsPanel() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [exportPassword, setExportPassword] = useState('');
+  const [exportPasswordConfirmation, setExportPasswordConfirmation] = useState('');
+  const [showExportPassword, setShowExportPassword] = useState(false);
+  const [showExportPasswordConfirmation, setShowExportPasswordConfirmation] = useState(false);
   const [restorePassword, setRestorePassword] = useState('');
   const [restoreFile, setRestoreFile] = useState<{ importId: string; fileName: string } | null>(null);
 
@@ -69,6 +106,11 @@ export function BackupSettingsPanel() {
   const latestAutomaticAttempt = history.find(
     (entry) => entry.operation === 'LOCAL' && entry.triggerType === 'AUTOMATIC',
   );
+  const exportStrength = passwordStrength(exportPassword);
+  const passwordsMatch = exportPasswordConfirmation.length > 0
+    && exportPassword === exportPasswordConfirmation;
+  const passwordsDiffer = exportPasswordConfirmation.length > 0
+    && exportPassword !== exportPasswordConfirmation;
 
   async function createManual() {
     setBusy('local');
@@ -89,9 +131,22 @@ export function BackupSettingsPanel() {
     setBusy('export');
     setError('');
     setNotice('');
+    if (!exportPassword) {
+      setError('Escribe una contraseña para crear la copia cifrada.');
+      setBusy('');
+      return;
+    }
+    if (exportPassword !== exportPasswordConfirmation) {
+      setError('Las contraseñas no coinciden.');
+      setBusy('');
+      return;
+    }
     try {
       const result = await bridge().exportEncryptedBackup(exportPassword);
       setExportPassword('');
+      setExportPasswordConfirmation('');
+      setShowExportPassword(false);
+      setShowExportPasswordConfirmation(false);
       if (result.saved) {
         await refreshHistory();
         setNotice('La copia cifrada se guardó correctamente.');
@@ -215,21 +270,90 @@ export function BackupSettingsPanel() {
       <div className="backup-encrypted-section">
         <h3>Exportar copia cifrada</h3>
         <p>Protege el archivo con una contraseña que deberás conservar para poder restaurarlo.</p>
-        <div className="backup-form-row">
-          <Input
-            label="Contraseña de la copia"
-            name="backup-export-password"
-            type="password"
-            autoComplete="new-password"
-            value={exportPassword}
-            onChange={(event) => setExportPassword(event.target.value)}
-            minLength={12}
-            maxLength={256}
-          />
+        <p className="backup-password-recommendation">
+          Utiliza una contraseña de al menos 12 caracteres o una frase de varias palabras. Evita utilizar contraseñas que ya uses en otros servicios.
+        </p>
+        <div className="backup-password-form">
+          <div className="backup-password-field">
+            <label className="field-label" htmlFor="backup-export-password">Contraseña de la copia</label>
+            <div className="password-input-row">
+              <input
+                id="backup-export-password"
+                className="input"
+                name="backup-export-password"
+                type={showExportPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={exportPassword}
+                minLength={12}
+                maxLength={256}
+                aria-describedby="backup-password-strength backup-password-recommendation"
+                onChange={(event) => setExportPassword(event.target.value)}
+              />
+              <button
+                type="button"
+                className="password-visibility-button"
+                aria-label={showExportPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                title={showExportPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                onClick={() => setShowExportPassword((visible) => !visible)}
+              >
+                {showExportPassword ? 'Ocultar' : 'Mostrar'}
+              </button>
+            </div>
+            <span id="backup-password-recommendation" className="field-hint">
+              Longitud recomendada: al menos 12 caracteres.
+            </span>
+            {exportPassword && (
+              <div className={`password-strength is-${exportStrength}`} id="backup-password-strength" role="status">
+                <span className="password-strength-track" aria-hidden="true">
+                  <span />
+                </span>
+                <strong>Fortaleza: {passwordStrengthLabel(exportStrength)}</strong>
+              </div>
+            )}
+          </div>
+
+          <div className="backup-password-field">
+            <label className="field-label" htmlFor="backup-export-password-confirm">Confirmar contraseña</label>
+            <div className="password-input-row">
+              <input
+                id="backup-export-password-confirm"
+                className={`input${passwordsDiffer ? ' input-error' : ''}`}
+                name="backup-export-password-confirm"
+                type={showExportPasswordConfirmation ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={exportPasswordConfirmation}
+                minLength={12}
+                maxLength={256}
+                aria-invalid={passwordsDiffer}
+                aria-describedby={passwordsDiffer ? 'backup-password-confirm-error' : undefined}
+                onChange={(event) => setExportPasswordConfirmation(event.target.value)}
+              />
+              <button
+                type="button"
+                className="password-visibility-button"
+                aria-label={showExportPasswordConfirmation ? 'Ocultar confirmación' : 'Mostrar confirmación'}
+                title={showExportPasswordConfirmation ? 'Ocultar confirmación' : 'Mostrar confirmación'}
+                onClick={() => setShowExportPasswordConfirmation((visible) => !visible)}
+              >
+                {showExportPasswordConfirmation ? 'Ocultar' : 'Mostrar'}
+              </button>
+            </div>
+            {passwordsDiffer && (
+              <span id="backup-password-confirm-error" className="field-error">Las contraseñas no coinciden.</span>
+            )}
+            {passwordsMatch && (
+              <span className="password-match" role="status">Las contraseñas coinciden.</span>
+            )}
+          </div>
+
+          <p className="backup-password-warning">
+            Si olvidas esta contraseña, Ranik Store no podrá recuperar la información cifrada.
+          </p>
           <Button
             type="button"
             variant="secondary"
-            disabled={busy !== '' || exportPassword.length < 12 || exportPassword.length > 256}
+            disabled={busy !== '' || exportPassword.length < 12 || exportPassword.length > 256
+              || exportPasswordConfirmation.length < 12 || exportPassword !== exportPasswordConfirmation}
             onClick={() => void exportEncrypted()}
           >
             {busy === 'export' ? 'Exportando…' : 'Exportar copia'}

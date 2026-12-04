@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('ranik', Object.freeze({
   ping: () => ipcRenderer.invoke('ranik:ping'),
+  retryStartup: () => ipcRenderer.invoke('ranik:retry-startup'),
+  openStartupDiagnostics: () => ipcRenderer.invoke('ranik:open-startup-diagnostics'),
   getAutomaticBackupTaskStatus: () => ipcRenderer.invoke('ranik:automatic-backup-task-status'),
   exportReportCsv: (fileName, csv) => ipcRenderer.invoke('ranik:export-report-csv', { fileName, csv }),
   exportDocumentPdf: (type, id) => ipcRenderer.invoke('ranik:export-document-pdf', { type, id }),

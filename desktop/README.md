@@ -56,8 +56,30 @@ npm.cmd run test:desktop
 
 Desde la raíz, el runner construye frontend y backend y prueba Electron en desarrollo y producción local, cambio entre tipos de Reportes, la entrada de inventario desde la interfaz, exportación PDF, Java no disponible y cierre del backend. Requiere Windows con sesión de escritorio activa.
 
+## Empaquetado reproducible
+
+```powershell
+npm run desktop:prepare
+npm run desktop:pack
+npm run desktop:dist
+```
+
+`desktop:prepare` crea `frontend/dist`, el JAR de Spring Boot y `desktop/runtime` mediante `jlink`.
+El runtime seleccionado requiere un JDK 21 completo en la máquina de construcción; el usuario final no debe instalar Java.
+Electron Builder coloca el JAR en `resources/backend/ranik-backend.jar` y el runtime en `resources/runtime/`.
+Los datos siguen en `app.getPath("userData")`, fuera de `Program Files` y de la carpeta de instalación.
+
+El paquete desempaquetado puede probarse con:
+
+```powershell
+.\"dist-installer\\win-unpacked\\Ranik Store.exe" --smoke-test
+```
+
 ## Límites actuales
 
 - El acceso depende de la autenticación de la cuenta Windows; no hay PIN propio.
-- Aún no hay runtime Java redistribuible, empaquetado final, firma ni instalador de Windows. El proyecto no debe considerarse listo para distribución.
-- El directorio `desktop/` contiene integración y smoke tests, no una app instalable independiente.
+- La distribución usa un runtime Java 21 reducido generado con `jlink`; la ejecución normal empaquetada fue probada con este runtime.
+- Electron Builder genera una aplicación `win-unpacked` y tiene configurado NSIS. En el entorno actual, el cierre de NSIS falla con `spawn UNKNOWN`, por lo que no debe afirmarse que existe un instalador final generado.
+- No existe icono personalizado; Electron Builder utiliza el icono predeterminado.
+- No existe certificado de firma; la distribución no está firmada.
+- `deleteAppDataOnUninstall` está deshabilitado para conservar los datos persistentes de `userData`.

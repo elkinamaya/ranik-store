@@ -27,3 +27,5 @@
 *.temp
 Thumbs.db
 .DS_Store
+desktop/runtime/
+dist-installer/
